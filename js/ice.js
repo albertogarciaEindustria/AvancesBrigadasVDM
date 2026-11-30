@@ -1030,9 +1030,10 @@ const Ice = (function () {
 
   const fila = (k, v) => v == null || v === '' ? '' : `<dt>${esc(k)}</dt><dd>${v}</dd>`;
 
+  const EPICA_PENDIENTE = '<span class="estado-epica pendiente">Pendiente</span>';
   function textoEpica(sap) {
     const e = D.epica[sap];
-    if (!e) return `<span class="estado-epica pendiente">Pendiente</span>`;
+    if (!e) return EPICA_PENDIENTE;
     return `<span class="estado-epica">${dec1(e[1])}</span> · ${esc(fechaCorta(e[0]))}${e[2] ? '<span class="alerta">NoGeo</span>' : ''}${e[3] ? '<span class="alerta">Foto de foto</span>' : ''}`;
   }
 
@@ -1133,21 +1134,35 @@ const Ice = (function () {
       (cuenta.ok ? `<span><span class="ev-mini">${svgIcono('ok')}</span>Todo al 100% <b>${num(cuenta.ok)}</b></span>` : '');
   }
 
-  // extra: HTML debajo de los botones; destino: [lat, lon] de "Cómo llegar" si no son las del universo
-  function popupCliente(c, extra = '', destino = null) {
+  // Última visita ICE de un cliente del universo [fecha, ICE]: la del mes si ya se evaluó
+  // (clientes[10] y [11] son de antes del mes)
+  function ultimaVisita(c) {
+    const ev = porSapEval[c[0]];
+    return ev ? [ev[0][5], ev[0][6]] : c[10] ? [c[10], c[11]] : null;
+  }
+
+  // extra: HTML debajo de los botones; destino: [lat, lon] de "Cómo llegar" si no son las del universo.
+  // prox: [tipo, puntos, meses con ICE] del cliente en el próximo mes (D.proximo.clientes): la
+  // ficha queda como se verá ese mes, que aún no empieza: su tipo y sus puntos de ese mes, sin
+  // evaluar (ICE y ÉPICA pendientes) y la evaluación de este mes como su última visita
+  function popupCliente(c, extra = '', destino = null, prox = null) {
     const [sap, nombre, lat, lon, prio, zi, ruta, zpv, , vant, ultima, ultimoIce, promHist, dir, semana, enSemana, conFecha, ult] = c;
-    const evs = porSapEval[sap] || [];
+    const evMes = porSapEval[sap] || [], evs = prox ? [] : evMes;
+    const tipo = prox ? prox[0] : prio, mes = prox ? D.proximo.mes : D.mes, uv = prox ? ultimaVisita(c) : null;
     // La del mes si ya se evaluó (misma forma que la última evaluación)
-    const u = evs.length ? [evs[0][5], evs[0][4], evs[0][6], evs[0][7], evs[0][8], evs[0][9], evs[0][16], evs[0][17]] : ult;
-    return `<div class="pc"><div class="pc-cab ${PRIO[prio].clase}"><b>${esc(nombre || 'Cliente sin nombre')}</b>
+    const u = evMes.length ? [evMes[0][5], evMes[0][4], evMes[0][6], evMes[0][7], evMes[0][8], evMes[0][9], evMes[0][16], evMes[0][17]] : ult;
+    const cambio = prox && tipo !== prio ? ` · ${tipo < prio ? 'sube' : 'baja'} (en ${esc(D.mes)} es ${PRIO[prio].corto})` : prox ? ' · igual' : '';
+    return `<div class="pc"><div class="pc-cab ${PRIO[tipo].clase}"><b>${esc(nombre || 'Cliente sin nombre')}</b>
         <span class="pc-sap">SAP <strong>${esc(sap)}</strong></span>
-        <span>${PRIO[prio].nombre} · ${evs.length ? `evaluado en ${esc(D.mes)}: ICE ${dec1(evs[0][6])}` : `sin evaluar en ${esc(D.mes)}`}</span></div>
+        <span>${PRIO[tipo].nombre}${prox ? ` en ${esc(mes)}${cambio}` : ''} · ${evs.length ? `evaluado en ${esc(D.mes)}: ICE ${dec1(evs[0][6])}` : `sin evaluar en ${esc(mes)}`}</span></div>
       ${destino ? enlacesMapa(destino[0], destino[1]) : enlacesMapa(lat, lon)}${extra}
       <dl class="pc-cuerpo">${fila('Dirección', esc(dir))}${fila('Zona', esc(D.zonas[zi]))}${fila('Ruta', esc(ruta))}${fila('Frecuencia', esc(zpv))}
-        ${fila('Puntos de prioridad', textoPuntos(c[21], c[22], vant))}
-        ${fila('Última visita ICE', ultima ? `${esc(fechaCorta(ultima))} · ${dec1(ultimoIce)}` : 'sin visitas')}
+        ${prox ? fila(`Puntos para ${mes}`, `<b>${num(prox[1])}</b> <span class="muted">(${num(prox[2])} de ${num(D.prioridad.meses_ventana)} meses con ICE${prox[1] > prox[2] ? ` + 1 por ${esc(D.mes)}` : ''})</span>`)
+          : fila('Puntos de prioridad', textoPuntos(c[21], c[22], vant))}
+        ${prox ? fila('Última visita ICE', uv ? `${esc(fechaCorta(uv[0]))} · ${dec1(uv[1])}` : 'sin visitas')
+          : fila('Última visita ICE', ultima ? `${esc(fechaCorta(ultima))} · ${dec1(ultimoIce)}` : 'sin visitas')}
         ${fila('Promedio ICE', dec1(promHist))}${semana ? fila('Semana del mes', `${num(semana)} <span class="muted">(${num(enSemana)} de ${plural(conFecha, 'visita')})</span>`) : ''}
-        ${fila(`ÉPICA de ${D.mes}`, textoEpica(sap))}
+        ${fila(`ÉPICA de ${mes}`, prox ? EPICA_PENDIENTE : textoEpica(sap))}
         ${u ? fila('Le faltó', `<b>${esc(nombrePeor(u))}</b> <span class="muted">(${evs.length ? `ICE de ${esc(D.mes)}` : `última evaluación, ${esc(fechaCorta(u[0]))}`})</span>`) : ''}</dl>
       ${u ? `${evs.length ? '' : `<p class="pc-sub">Última evaluación · ${esc(fechaCorta(u[0]))} · ICE ${dec1(u[2])} · ${esc(D.canales[u[1]])}</p>`}${metricasPopup(u, nombre, sap)}` : ''}</div>`;
   }
@@ -2115,10 +2130,11 @@ const Ice = (function () {
       panel: 'p-farmers-recorridos',      // dentro de la pestaña Farmers (farmersPestana)
       porCanal: 'farmers',                 // botón de canal de la pestaña Farmers (canalSel.farmers)
       carpetaUnica: 'Farmers',             // ZIP sin carpeta por jefatura: un farmer abarca varias
+      proximo: true,                       // el mismo botón de próximo mes que Preventa
     },
   };
   // Farmers, vista Zona y cercanos (crearVistaCercanos): sus PDF agregan los cercanos
-  VISTAS_RUTA.cercanos = { ...VISTAS_RUTA.farmers, panel: 'p-farmers-cercanos', cercanos: true, nota: '',
+  VISTAS_RUTA.cercanos = { ...VISTAS_RUTA.farmers, panel: 'p-farmers-cercanos', cercanos: true, nota: '', proximo: false,
     botonHoy: 'Impresión Hoy Farmers y cercanos', tituloHoy: 'Farmers y cercanos de hoy', archivoHoy: 'ICE_Farmers_Cercanos_Hoy',
     tituloDia: dia => `Farmers y cercanos del ${dia}`, archivoDia: 'ICE_Farmers_Cercanos', listaDias: 'Lista con cercanos por día' };
   let vistasRuta = {};
@@ -2146,16 +2162,19 @@ const Ice = (function () {
   }
 
   // Fila de la tabla de clientes de una ruta (detalle de una ruta o de un farmer).
-  // `antes`: tipo de este mes, cuando la tabla muestra el del próximo mes
+  // `antes`: tipo de este mes, cuando la tabla muestra el del próximo mes; ese mes aún no
+  // empieza, así que nadie tiene ICE ni ÉPICA de ese mes y la evaluación de este mes, si
+  // la hubo, ya es su último ICE
   function filaClienteRuta(p, k, antes = null) {
     const [, , sap, nombre, tipo] = p;
-    const c = porSapCliente[sap];
-    const ev = porSapEval[sap];
-    const ultimo = c && c[10] ? `${dec1(c[11])} <span class="muted">(${esc(fechaCorta(c[10]))})</span>` : '<span class="muted">—</span>';
+    const c = porSapCliente[sap], prox = antes != null;
+    const ev = !prox && porSapEval[sap];
+    const uv = c ? (prox ? ultimaVisita(c) : c[10] ? [c[10], c[11]] : null) : null;
+    const ultimo = uv ? `${dec1(uv[1])} <span class="muted">(${esc(fechaCorta(uv[0]))})</span>` : '<span class="muted">—</span>';
     return `<tr><td class="izq">${k}</td><td class="izq${antes != null ? ' nowrap' : ''}"><span class="prio ${PRIO[tipo].clase}">${PRIO[tipo].corto}</span>${antes != null ? cambioTipo(tipo, antes) : ''}</td>
       <td class="izq">${esc(sap)}</td><td class="izq">${esc(nombre)}</td><td class="izq">${c ? esc(c[13]) : ''}</td>
       <td>${tipo ? ultimo : ''}</td><td>${ev ? dec1(ev[0][6]) : tipo ? '<span class="muted">—</span>' : ''}</td>
-      <td class="izq">${tipo ? textoEpica(sap) : ''}</td></tr>`;
+      <td class="izq">${tipo ? (prox ? EPICA_PENDIENTE : textoEpica(sap)) : ''}</td></tr>`;
   }
 
   // Vista de la pestaña `id` ('rutas' = Preventa o 'farmers'): se arma la primera
@@ -2306,12 +2325,12 @@ const Ice = (function () {
         if (p[4] && a && p[4] < a) suben++;
         else if (p[4] && a && p[4] > a) bajan++;
       }
-      $(I('Resumen')).innerHTML = `${esc(V.Varios)} que visitan el <b>${esc(R.dia.toLowerCase())} ${esc(fechaLarga(R.fecha))}</b> (frecuencia ${esc(V.frecuencia)} <b>${esc(R.letra)}</b>)${sel != null ? `, solo sus clientes <b>${esc(nombreCanalCorto(sel))}</b>` : ''}${prox ? `, con el tipo de cada cliente <b>calculado para ${esc(D.proximo.mes)}</b>` : ''}: <b>${num(R.rutas.length)}</b> ${esc(V.varios)} · <b>${num(total)}</b> clientes · ICE${prox ? ` en ${esc(D.proximo.mes)}` : ''}: <b>${num(tipos[1] || 0)}</b> prioridad 1, <b>${num(tipos[2] || 0)}</b> prioridad 2, <b>${num(tipos[3] || 0)}</b> prioridad 3 y <b>${num(tipos[4] || 0)}</b> no prioritarios.${prox ? ` Cambian de tipo <b>${num(suben + bajan)}</b>: <b>${num(suben)}</b> suben y <b>${num(bajan)}</b> bajan (en la lista de cada ${esc(V.uno)} se ve su tipo de ${esc(D.mes)}).` : ''} Las líneas unen a los clientes de ${esc(V.cadaUno)}; al acercar el mapa aparece la etiqueta con ${esc(V.clave)} de ${esc(V.cadaUno)}.`;
+      $(I('Resumen')).innerHTML = `${esc(V.Varios)} que visitan el <b>${esc(R.dia.toLowerCase())} ${esc(fechaLarga(R.fecha))}</b> (frecuencia ${esc(V.frecuencia)} <b>${esc(R.letra)}</b>)${sel != null ? `, solo sus clientes <b>${esc(nombreCanalCorto(sel))}</b>` : ''}${prox ? `, con el tipo de cada cliente <b>calculado para ${esc(D.proximo.mes)}</b>` : ''}: <b>${num(R.rutas.length)}</b> ${esc(V.varios)} · <b>${num(total)}</b> clientes · ICE${prox ? ` en ${esc(D.proximo.mes)}` : ''}: <b>${num(tipos[1] || 0)}</b> prioridad 1, <b>${num(tipos[2] || 0)}</b> prioridad 2, <b>${num(tipos[3] || 0)}</b> prioridad 3 y <b>${num(tipos[4] || 0)}</b> no prioritarios.${prox ? ` Cambian de tipo <b>${num(suben + bajan)}</b>: <b>${num(suben)}</b> suben y <b>${num(bajan)}</b> bajan (en la lista de cada ${esc(V.uno)} se ve su tipo de ${esc(D.mes)}). Todos van <b>sin evaluar</b>: ${esc(D.proximo.mes)} aún no empieza.` : ''} Las líneas unen a los clientes de ${esc(V.cadaUno)}; al acercar el mapa aparece la etiqueta con ${esc(V.clave)} de ${esc(V.cadaUno)}.`;
       if ($(I('Proximo'))) {
         $(I('Proximo')).hidden = !prox;
         if (prox) {
           const P = D.proximo, T = P.tipos;
-          $(I('Proximo')).innerHTML = `<p><b>Tipo calculado para ${esc(P.mes)}.</b> ${esc(P.formula)} Ya cuentan las evaluaciones ICE de ${esc(D.mes)} que trae el corte${P.corte ? ` del ${esc(P.corte)}` : ''}: quien se evaluó este mes sube y quien no se ha evaluado puede bajar. Es un adelanto: el tipo oficial se fija al iniciar ${esc(P.mes)} con el último corte de ${esc(D.mes)}. Las impresiones de arriba siguen con el tipo de ${esc(D.mes)}.</p>
+          $(I('Proximo')).innerHTML = `<p><b>Tipo calculado para ${esc(P.mes)}.</b> ${esc(P.formula)} Ya cuentan las evaluaciones ICE de ${esc(D.mes)} que trae el corte${P.corte ? ` del ${esc(P.corte)}` : ''}: quien se evaluó este mes sube y quien no se ha evaluado puede bajar. Como ${esc(P.mes)} aún no empieza, aquí todos los clientes ${esc(V.delUno)} aparecen <b>sin evaluar</b>, aunque ya tengan ICE en ${esc(D.mes)}: ICE y ÉPICA de ${esc(P.mes)} pendientes, y la evaluación de ${esc(D.mes)} queda como su último ICE. Es un adelanto: el tipo oficial se fija al iniciar ${esc(P.mes)} con el último corte de ${esc(D.mes)}. Las impresiones de arriba siguen con el tipo de ${esc(D.mes)} y sin los ya evaluados.</p>
             <p class="proximo-tipos">${[1, 2, 3, 4].map(t => `<span><span class="prio ${PRIO[t].clase}">${PRIO[t].corto}</span> ${esc(T[t][0])}</span>`).join('')}</p>`;
         }
       }
@@ -2331,9 +2350,9 @@ const Ice = (function () {
     function popupRuta(p, r) {
       const [lat, lon, sap, nombre, tipo] = p;
       const c = porSapCliente[sap];
+      // Con «próximo mes», la ficha como se verá ese mes: su tipo nuevo y sin evaluar
       const prox = diaSel === 'proximo' && D.proximo && D.proximo.clientes[sap];
-      const extraProx = prox && c ? `<span>En ${esc(D.proximo.mes)}: <b style="display:inline;font-size:inherit">${esc(PRIO[tipo].nombre)}</b> · ${plural(prox[1], 'punto')}${tipo !== c[4] ? ` · ${tipo < c[4] ? 'sube' : 'baja'}` : ' · igual'}</span>` : '';
-      if (c) return popupCliente(c).replace('<span class="pc-sap">', `<span>${esc(V.Uno)} ${esc(r.codigo)}</span>${extraProx}<span class="pc-sap">`);
+      if (c) return popupCliente(c, '', null, prox || null).replace('<span class="pc-sap">', `<span>${esc(V.Uno)} ${esc(r.codigo)}</span><span class="pc-sap">`);
       return `<div class="pc"><div class="pc-cab p3"><b>${esc(nombre || 'Cliente sin nombre')}</b><span class="pc-sap">SAP <strong>${esc(sap)}</strong></span>
         <span>${esc(V.Uno)} ${esc(r.codigo)} · ${PRIO[tipo].nombre}</span></div>${enlacesMapa(lat, lon)}
         <dl class="pc-cuerpo">${fila('Jefatura', esc(r.jefatura))}</dl></div>`;
@@ -2361,10 +2380,10 @@ const Ice = (function () {
       const cambian = prox ? ice.filter(p => tipoActual(p[2]) !== p[4]).length : 0;
       cont.innerHTML = `<div class="ruta-detalle-cab"><div>
           <h3>${esc(V.Uno)} ${esc(r.codigo)}</h3>
-          <p>${esc(r.jefatura || 'Sin jefatura')} · ${plural(r.puntos.length, 'cliente')} ${textoDia(diaSel)} · ICE${prox ? ` en ${esc(D.proximo.mes)}` : ''}: ${num(t[1] || 0)} P1, ${num(t[2] || 0)} P2, ${num(t[3] || 0)} P3, ${num(t[4] || 0)} NP${prox ? ` · cambian de tipo ${num(cambian)}` : ''}</p></div>
+          <p>${esc(r.jefatura || 'Sin jefatura')} · ${plural(r.puntos.length, 'cliente')} ${textoDia(diaSel)} · ICE${prox ? ` en ${esc(D.proximo.mes)}` : ''}: ${num(t[1] || 0)} P1, ${num(t[2] || 0)} P2, ${num(t[3] || 0)} P3, ${num(t[4] || 0)} NP${prox ? ` · cambian de tipo ${num(cambian)} · todos sin evaluar: ${esc(D.proximo.mes)} aún no empieza` : ''}</p></div>
           ${otros.length ? `<button type="button" class="ice-btn sec" id="${I('VerOtros')}" aria-expanded="false">Ver los ${num(otros.length)} clientes no ICE</button>` : ''}</div>
         <div class="tabla-scroll"><table class="ice-tabla">
-          <thead><tr><th class="izq">#</th><th class="izq">${prox ? `Tipo en ${esc(D.proximo.mes)}` : 'Tipo'}</th><th class="izq">SAP</th><th class="izq">Cliente</th><th class="izq">Dirección</th><th>Último ICE</th><th>ICE ${esc(D.mes)}</th><th class="izq">ÉPICA del mes</th></tr></thead>
+          <thead><tr><th class="izq">#</th><th class="izq">${prox ? `Tipo en ${esc(D.proximo.mes)}` : 'Tipo'}</th><th class="izq">SAP</th><th class="izq">Cliente</th><th class="izq">Dirección</th><th>Último ICE</th><th>ICE ${esc(prox ? D.proximo.mes : D.mes)}</th><th class="izq">ÉPICA ${prox ? `de ${esc(D.proximo.mes)}` : 'del mes'}</th></tr></thead>
           <tbody id="${I('Filas')}">${ice.length ? ice.map((p, k) => fila(p, k + 1)).join('') : `<tr><td class="izq muted" colspan="8">${esc(V.estaUno)} no tiene clientes ICE.</td></tr>`}</tbody>
         </table></div>`;
       const btn = $(I('VerOtros'));
