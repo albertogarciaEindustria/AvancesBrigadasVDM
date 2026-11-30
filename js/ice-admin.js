@@ -157,8 +157,23 @@ const IceAdmin = (function () {
         pestana(tabs[j].dataset.pestana);
       });
     });
-    $('p-info').innerHTML = IceExtra.htmlInfo(D);
+    $('p-info').innerHTML = IceExtra.htmlInfo(D) + descargaProximo();
+    if ($('admExcelProx')) $('admExcelProx').addEventListener('click', () =>
+      OP.bajarExcelArchivo(D.excel_proximo, $('admExcelProx'), $('admExcelProxEstado')));
     window.scrollTo(0, 0);
+  }
+
+  // Información del sistema: base global de ICE (todas las unidades) ya calculada para el
+  // próximo mes; el Excel va en su propio archivo cifrado y se baja al pedirlo (js/ice.js)
+  function descargaProximo() {
+    const X = D.excel_proximo;
+    if (!X || !OP.bajarExcelArchivo) return '';
+    const nombreMes = X.mes || 'el próximo mes';
+    return seccion('Descargas del administrador', '', `<div class="ice-descargas">
+        <button type="button" class="ice-btn rojo" id="admExcelProx">${icono('excel')}Descargar base global de ICE calculada para ${esc(nombreMes)}</button>
+        <span>Los <b>${num(X.registros)}</b> clientes del universo ICE de todas las unidades con su tipo y sus puntos <b>ya calculados para ${esc(nombreMes)}</b>, contando las evaluaciones ICE de ${esc(D.mes)} que trae el corte${D.corte ? ` del ${esc(D.corte.texto)}` : ''}; al lado, su tipo de ${esc(D.mes)} y si sube, baja o se queda igual. Trae un resumen por unidad y los movimientos entre tipos. Es un adelanto: el tipo oficial se fija al iniciar ${esc(nombreMes)} con el último corte de ${esc(D.mes)}. Cada unidad tiene el suyo en su Información del sistema.</span>
+        <p class="mapa-ayuda descarga-estado" id="admExcelProxEstado" role="status" aria-live="polite"></p>
+      </div>`);
   }
 
   function pestana(cual) {

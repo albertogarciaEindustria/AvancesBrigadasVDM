@@ -120,6 +120,8 @@ const Ice = (function () {
       if (!window.ICE_DATOS[archivo]) await cargarScript(`datos/ice/d-${archivo}.js?v=${v}`);
       return Cripto.descifrarConLlave(window.ICE_DATOS[archivo], llaveB64);
     };
+    // Los Excel del próximo mes van en su propio archivo cifrado: se bajan al pedirlos
+    cargarArchivo = cargar;
     const datos = await cargar(llave.archivo, llave.llave);
     if (llave.admin && datos.tipo === 'admin') {
       // Administrador: análisis de todas las unidades; su sobre trae además
@@ -127,6 +129,7 @@ const Ice = (function () {
       const unidades = Array.isArray(llave.unidades) ? llave.unidades : [], abiertas = {};
       IceAdmin.render(datos, {
         unidades: unidades.map(u => u.unidad),
+        bajarExcelArchivo,
         abrir: async nombre => {
           const u = unidades.find(x => x.unidad === nombre);
           if (!u) throw new Error('Sin llave de ' + nombre);
@@ -195,7 +198,7 @@ const Ice = (function () {
 
   // ── Reporte ───────────────────────────────────────────────────────────
   let D = null, mapaM = null, mapaP = null, mapaC = null, cineticaLista = false, canalesListos = {},
-      porSapCliente = {}, porSapEval = {}, preventaLista = false;
+      porSapCliente = {}, porSapEval = {}, preventaLista = false, cargarArchivo = null;
   const PESTANAS = [['info', 'Información del sistema'], ['onpremise', 'On Premise'], ['homemarket', 'Home Market'], ['mapa', 'Mapa'],
                     ['semanas', 'Semanas'], ['rutas', 'Preventa'], ['farmers', 'Farmers'], ['preventa', 'ÉPICAS'], ['poligonos', 'Polígonos'], ['cinetica', 'Cinética'], ['mix', 'Mix']];
   const PANELES_MAPA = new Set(['mapa', 'semanas', 'rutas', 'farmers', 'poligonos', 'cinetica']);
@@ -338,6 +341,25 @@ const Ice = (function () {
     PDF.descargar(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), x.nombre);
   }
 
+  // Excel que viaja en su propio archivo cifrado (x = {archivo, llave, nombre}): se baja y
+  // descifra solo al pedirlo. `boton` se desactiva mientras y `estado` dice cómo va
+  async function bajarExcelArchivo(x, boton, estado) {
+    const texto = boton.innerHTML;
+    boton.disabled = true;
+    if (estado) estado.textContent = 'Bajando y descifrando el Excel...';
+    try {
+      if (!cargarArchivo) throw new Error('Sin cargador');
+      bajarExcel(await cargarArchivo(x.archivo, x.llave));
+      if (estado) estado.textContent = '';
+    } catch (e) {
+      console.error(e);
+      if (estado) estado.textContent = 'No se pudo bajar el Excel; revisa tu conexión y vuelve a intentarlo.';
+    } finally {
+      boton.disabled = false;
+      boton.innerHTML = texto;
+    }
+  }
+
   // ── Información del sistema ───────────────────────────────────────────
   function infoSistema() {
     const R = D.resumen, E = R.estimacion;
@@ -356,9 +378,15 @@ const Ice = (function () {
         ${D.excel ? `<div class="ice-descargas">
           <button type="button" class="ice-btn rojo" id="btnExcel">${svgIcono('excel')}Descargar Excel de clasificación</button>
           <span>Los <b>${num(D.clientes.length)}</b> clientes del universo ICE de ${esc(D.unidad)}: tipo de cliente, semana del mes en que suelen evaluarse, visitas, datos del cliente, si ya se evaluó en ICE en ${esc(D.mes)}, la submétrica que más le quitó en su última evaluación y su ÉPICA de ${esc(D.mes)} separada en brigadistas, preventa y farmers.</span>
+        </div>` : ''}
+        ${D.excel_proximo && D.proximo ? `<div class="ice-descargas">
+          <button type="button" class="ice-btn rojo" id="btnExcelProx">${svgIcono('excel')}Descargar Excel calculado para ${esc(D.proximo.mes)}</button>
+          <span>La misma base de los <b>${num(D.excel_proximo.registros)}</b> clientes del universo ICE de ${esc(D.unidad)}, pero ya <b>calculada para ${esc(D.proximo.mes)}</b>: con las evaluaciones ICE de ${esc(D.mes)} que trae el corte${D.proximo.corte ? ` del ${esc(D.proximo.corte)}` : ''}, cada cliente queda con su tipo y sus puntos de ${esc(D.proximo.mes)} (${esc(D.proximo.ventana)}), y al lado su tipo de ${esc(D.mes)} y si sube, baja o se queda igual. Trae también un resumen por jefatura y los movimientos entre tipos. Es un adelanto: el tipo oficial se fija al iniciar ${esc(D.proximo.mes)} con el último corte de ${esc(D.mes)}.</span>
+          <p class="mapa-ayuda descarga-estado" id="btnExcelProxEstado" role="status" aria-live="polite"></p>
         </div>` : ''}`)}
       ${tiposCliente(true)}`;
     if ($('btnExcel')) $('btnExcel').addEventListener('click', () => bajarExcel(D.excel));
+    if ($('btnExcelProx')) $('btnExcelProx').addEventListener('click', () => bajarExcelArchivo(D.excel_proximo, $('btnExcelProx'), $('btnExcelProxEstado')));
     $('btnHoja').addEventListener('click', () => IceExtra.descargarHoja(D));
     $('btnBuscador').addEventListener('click', () => IceExtra.descargarBuscador(D));
   }
@@ -864,15 +892,42 @@ const Ice = (function () {
         <tfoot><tr><th scope="row">Unidad</th>${celdas(M.total)}</tr></tfoot>
       </table></div>`;
     };
+    const X = M.proximo, P = D.proximo;
     panel.innerHTML = `
       <div class="ice-descargas">
         <button type="button" class="ice-btn rojo" id="btnMix">${svgIcono('excel')}Descargar Mix en Excel</button>
-        <span>Las dos tablas de esta pestaña, una por hoja, con el estilo de marca.</span>
+        <span>${X ? `Las tablas de esta pestaña, una por hoja, con el estilo de marca: las dos de ${esc(D.mes)} y las dos de cómo quedaría ${esc(X.mes)}.` : 'Las dos tablas de esta pestaña, una por hoja, con el estilo de marca.'}</span>
       </div>
       ${seccion('Mix de clientes evaluados', `Clientes evaluados en ${esc(D.mes)} por jefatura y tipo. El % es sobre el total de evaluados de cada jefatura.`, tabla('evaluados', 'total_evaluados', conFuera))}
       ${seccion('Clientes de cada tipo', `Cuántos clientes de cada tipo hay en el universo ICE de cada jefatura. El % es sobre el total de clientes de la jefatura.`, tabla('universo', 'total_universo', false))}
+      ${X ? seccion(`Cómo se vería en ${X.mes}`, `Los mismos clientes con su tipo <b>recalculado para ${esc(X.mes)}</b> con las evaluaciones ICE de ${esc(D.mes)} que trae el corte${P && P.corte ? ` del ${esc(P.corte)}` : ''} (${P ? esc(P.formula) : ''}). El % es sobre el total de la jefatura y ▲▼ es el cambio contra ${esc(D.mes)}. Es un adelanto: el tipo oficial se fija al iniciar ${esc(X.mes)} con el último corte de ${esc(D.mes)}.`, tablaProximo(X)) : ''}
+      ${X ? seccion('Movimientos entre tipos', `De qué tipo vienen los clientes de ${esc(X.mes)}: cada fila es su tipo en ${esc(D.mes)} y cada columna el que tendrían en ${esc(X.mes)}. La diagonal (en gris) se queda igual; a su izquierda suben y a su derecha bajan.`, tablaMovimientos(X)) : ''}
       ${tiposCliente(true)}`;
     $('btnMix').addEventListener('click', () => bajarExcel(M.excel));
+  }
+
+  // Mix: clientes de cada tipo como quedarían el próximo mes (M.proximo, _mix en publica_ice.py)
+  function tablaProximo(X) {
+    const pct = (n, t) => t ? `${num(n / t * 100, 1)}%` : '—';
+    const cambio = d => d ? `<span class="mix-cambio ${d > 0 ? 'mas' : 'menos'}">${d > 0 ? '▲' : '▼'} ${num(Math.abs(d))}</span>` : '<span class="mix-cambio">=</span>';
+    const celdas = f => f.universo.map((n, i) => `<td class="mix-n">${num(n)}</td><td class="mix-p">${pct(n, f.total_universo)}</td><td class="mix-d">${cambio(f.cambio[i])}</td>`).join('') + `<td class="mix-total">${num(f.total_universo)}</td>`;
+    return `<div class="tabla-scroll"><table class="ice-tabla tabla-mix">
+      <thead><tr><th rowspan="2">Jefatura</th>${D.mix.tipos.map((t, i) => `<th colspan="3" class="centro mix-tipo"><span class="prio ${PRIO[i + 1].clase}">${PRIO[i + 1].corto}</span> ${esc(t)}</th>`).join('')}<th rowspan="2">Total</th></tr>
+        <tr>${D.mix.tipos.map(() => `<th>Clientes</th><th>%</th><th>Cambio</th>`).join('')}</tr></thead>
+      <tbody>${X.filas.map(f => `<tr><th scope="row">${esc(f.zona)}</th>${celdas(f)}</tr>`).join('')}</tbody>
+      <tfoot><tr><th scope="row">Unidad</th>${celdas(X.total)}</tr></tfoot>
+    </table></div>`;
+  }
+
+  function tablaMovimientos(X) {
+    const M = X.movimientos, cortos = [1, 2, 3, 4].map(t => `<span class="prio ${PRIO[t].clase}">${PRIO[t].corto}</span>`);
+    const total = j => M.reduce((a, f) => a + f[j], 0);
+    return `<div class="tabla-scroll"><table class="ice-tabla tabla-mix tabla-mov">
+      <thead><tr><th>En ${esc(D.mes)} ↓ · en ${esc(X.mes)} →</th>${D.mix.tipos.map((t, j) => `<th class="centro">${cortos[j]} ${esc(t)}</th>`).join('')}<th>Total</th></tr></thead>
+      <tbody>${M.map((f, i) => `<tr><th scope="row">${cortos[i]} ${esc(D.mix.tipos[i])}</th>${f.map((n, j) => `<td class="${j === i ? 'mov-igual' : j < i ? 'mov-sube' : 'mov-baja'}">${n ? num(n) : '<span class="muted">0</span>'}</td>`).join('')}<td class="mix-total">${num(f.reduce((a, b) => a + b, 0))}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><th scope="row">Total en ${esc(X.mes)}</th>${M.map((_, j) => `<td>${num(total(j))}</td>`).join('')}<td class="mix-total">${num(M.reduce((a, f) => a + f.reduce((x, y) => x + y, 0), 0))}</td></tr></tfoot>
+    </table></div>
+    <p class="ice-nota">Suben <b>${num(X.suben)}</b> clientes (a la izquierda de la diagonal), bajan <b>${num(X.bajan)}</b> y <b>${num(X.iguales)}</b> se quedan igual.</p>`;
   }
 
   // ── Mapa ──────────────────────────────────────────────────────────────
@@ -2046,6 +2101,7 @@ const Ice = (function () {
       nota: '',
       porCanal: 'rutas',                   // botón de canal propio, arriba de la pestaña (canalSel.rutas)
       canalPropio: true,
+      proximo: true,                       // botón «Clientes hoy calculados para próximo mes» (D.proximo)
     },
     farmers: {
       datos: () => D.farmers, semana: () => D.farmers_semana, epica: () => D.epica_farmers || {},
@@ -2076,13 +2132,27 @@ const Ice = (function () {
 
   const cuentaTipos = puntos => puntos.reduce((a, p) => { a[p[4]] = (a[p[4]] || 0) + 1; return a; }, {});
 
-  // Fila de la tabla de clientes de una ruta (detalle de una ruta o de un farmer)
-  function filaClienteRuta(p, k) {
+  // Tipo de un cliente calculado para el próximo mes (D.proximo.clientes[sap] = [tipo,
+  // puntos, meses con ICE]); sin ese dato se queda con el de este mes
+  const tipoProximo = (sap, tipo) => { const x = D.proximo && D.proximo.clientes[sap]; return x ? x[0] : tipo; };
+  // Tipo de este mes de un cliente del universo (0 si no es ICE)
+  const tipoActual = sap => porSapCliente[sap] ? porSapCliente[sap][4] : 0;
+  const textoDia = dia => dia === 'manana' ? 'mañana' : 'hoy';
+  // «▲ era P3» / «▼ era P1» al lado del tipo del próximo mes cuando cambia
+  function cambioTipo(tipo, antes) {
+    if (!antes || !tipo || antes === tipo) return '';
+    const sube = tipo < antes;
+    return ` <span class="prio-cambio ${sube ? 'sube' : 'baja'}" title="${sube ? 'Sube' : 'Baja'}: en ${esc(D.mes)} es ${esc(PRIO[antes].nombre)}">${sube ? '▲' : '▼'} era ${PRIO[antes].corto}</span>`;
+  }
+
+  // Fila de la tabla de clientes de una ruta (detalle de una ruta o de un farmer).
+  // `antes`: tipo de este mes, cuando la tabla muestra el del próximo mes
+  function filaClienteRuta(p, k, antes = null) {
     const [, , sap, nombre, tipo] = p;
     const c = porSapCliente[sap];
     const ev = porSapEval[sap];
     const ultimo = c && c[10] ? `${dec1(c[11])} <span class="muted">(${esc(fechaCorta(c[10]))})</span>` : '<span class="muted">—</span>';
-    return `<tr><td class="izq">${k}</td><td class="izq"><span class="prio ${PRIO[tipo].clase}">${PRIO[tipo].corto}</span></td>
+    return `<tr><td class="izq">${k}</td><td class="izq${antes != null ? ' nowrap' : ''}"><span class="prio ${PRIO[tipo].clase}">${PRIO[tipo].corto}</span>${antes != null ? cambioTipo(tipo, antes) : ''}</td>
       <td class="izq">${esc(sap)}</td><td class="izq">${esc(nombre)}</td><td class="izq">${c ? esc(c[13]) : ''}</td>
       <td>${tipo ? ultimo : ''}</td><td>${ev ? dec1(ev[0][6]) : tipo ? '<span class="muted">—</span>' : ''}</td>
       <td class="izq">${tipo ? textoEpica(sap) : ''}</td></tr>`;
@@ -2128,6 +2198,7 @@ const Ice = (function () {
         <div class="mapa-controles">
           <div class="segmento" role="group" aria-label="Día de ${esc(V.losVarios)}">
             <button type="button" data-dia="hoy" aria-pressed="true">Hoy · ${esc(H.dia)} ${esc(fechaCorta(H.fecha))}</button>
+            ${V.proximo && D.proximo ? `<button type="button" data-dia="proximo" aria-pressed="false" title="Los clientes de hoy con su tipo ya calculado para ${esc(D.proximo.mes)}">Clientes hoy calculados para próximo mes</button>` : ''}
             <button type="button" data-dia="manana" aria-pressed="false">Mañana · ${esc(M.dia)} ${esc(fechaCorta(M.fecha))}</button>
           </div>
           <div class="chips" aria-label="Simbología">
@@ -2136,6 +2207,7 @@ const Ice = (function () {
           </div>
         </div>
         <p class="mapa-resumen" id="${I('Resumen')}" role="status"></p>
+        ${V.proximo && D.proximo ? `<div class="proximo-nota" id="${I('Proximo')}" hidden></div>` : ''}
         <p class="mapa-ayuda" id="${I('PdfEstado')}" role="status" aria-live="polite"></p>
       </div>
       <div class="rutas-cuerpo">
@@ -2227,7 +2299,22 @@ const Ice = (function () {
       toqueCercano(mapa, marcadores);
       pintarEtiquetas();
 
-      $(I('Resumen')).innerHTML = `${esc(V.Varios)} que visitan el <b>${esc(R.dia.toLowerCase())} ${esc(fechaLarga(R.fecha))}</b> (frecuencia ${esc(V.frecuencia)} <b>${esc(R.letra)}</b>)${sel != null ? `, solo sus clientes <b>${esc(nombreCanalCorto(sel))}</b>` : ''}: <b>${num(R.rutas.length)}</b> ${esc(V.varios)} · <b>${num(total)}</b> clientes · ICE: <b>${num(tipos[1] || 0)}</b> prioridad 1, <b>${num(tipos[2] || 0)}</b> prioridad 2, <b>${num(tipos[3] || 0)}</b> prioridad 3 y <b>${num(tipos[4] || 0)}</b> no prioritarios. Las líneas unen a los clientes de ${esc(V.cadaUno)}; al acercar el mapa aparece la etiqueta con ${esc(V.clave)} de ${esc(V.cadaUno)}.`;
+      const prox = dia === 'proximo';
+      let suben = 0, bajan = 0;
+      if (prox) for (const r of R.rutas) for (const p of r.puntos) {
+        const a = tipoActual(p[2]);
+        if (p[4] && a && p[4] < a) suben++;
+        else if (p[4] && a && p[4] > a) bajan++;
+      }
+      $(I('Resumen')).innerHTML = `${esc(V.Varios)} que visitan el <b>${esc(R.dia.toLowerCase())} ${esc(fechaLarga(R.fecha))}</b> (frecuencia ${esc(V.frecuencia)} <b>${esc(R.letra)}</b>)${sel != null ? `, solo sus clientes <b>${esc(nombreCanalCorto(sel))}</b>` : ''}${prox ? `, con el tipo de cada cliente <b>calculado para ${esc(D.proximo.mes)}</b>` : ''}: <b>${num(R.rutas.length)}</b> ${esc(V.varios)} · <b>${num(total)}</b> clientes · ICE${prox ? ` en ${esc(D.proximo.mes)}` : ''}: <b>${num(tipos[1] || 0)}</b> prioridad 1, <b>${num(tipos[2] || 0)}</b> prioridad 2, <b>${num(tipos[3] || 0)}</b> prioridad 3 y <b>${num(tipos[4] || 0)}</b> no prioritarios.${prox ? ` Cambian de tipo <b>${num(suben + bajan)}</b>: <b>${num(suben)}</b> suben y <b>${num(bajan)}</b> bajan (en la lista de cada ${esc(V.uno)} se ve su tipo de ${esc(D.mes)}).` : ''} Las líneas unen a los clientes de ${esc(V.cadaUno)}; al acercar el mapa aparece la etiqueta con ${esc(V.clave)} de ${esc(V.cadaUno)}.`;
+      if ($(I('Proximo'))) {
+        $(I('Proximo')).hidden = !prox;
+        if (prox) {
+          const P = D.proximo, T = P.tipos;
+          $(I('Proximo')).innerHTML = `<p><b>Tipo calculado para ${esc(P.mes)}.</b> ${esc(P.formula)} Ya cuentan las evaluaciones ICE de ${esc(D.mes)} que trae el corte${P.corte ? ` del ${esc(P.corte)}` : ''}: quien se evaluó este mes sube y quien no se ha evaluado puede bajar. Es un adelanto: el tipo oficial se fija al iniciar ${esc(P.mes)} con el último corte de ${esc(D.mes)}. Las impresiones de arriba siguen con el tipo de ${esc(D.mes)}.</p>
+            <p class="proximo-tipos">${[1, 2, 3, 4].map(t => `<span><span class="prio ${PRIO[t].clase}">${PRIO[t].corto}</span> ${esc(T[t][0])}</span>`).join('')}</p>`;
+        }
+      }
       $(I('Lista')).innerHTML = R.rutas.map((r, i) => {
         const t = cuentaTipos(r.puntos);
         return `<li><button type="button" class="ruta-item" data-i="${i}">
@@ -2238,13 +2325,15 @@ const Ice = (function () {
       }).join('') || `<li class="muted" style="padding:9px 6px">No hay ${esc(V.varios)}${sel != null ? ` con clientes ${esc(nombreCanalCorto(sel))}` : ''} este día.</li>`;
       document.querySelectorAll(`#${I('Lista')} .ruta-item`).forEach(b => b.addEventListener('click', () => elegirRuta(+b.dataset.i)));
       filtrarLista();
-      $(I('Detalle')).innerHTML = `<p class="muted">Elige ${esc(V.unUno)} de la lista para ver sus clientes de ${dia === 'hoy' ? 'hoy' : 'mañana'}.</p>`;
+      $(I('Detalle')).innerHTML = `<p class="muted">Elige ${esc(V.unUno)} de la lista para ver sus clientes de ${textoDia(dia)}${prox ? ` con su tipo de ${esc(D.proximo.mes)}` : ''}.</p>`;
     }
 
     function popupRuta(p, r) {
       const [lat, lon, sap, nombre, tipo] = p;
       const c = porSapCliente[sap];
-      if (c) return popupCliente(c).replace('<span class="pc-sap">', `<span>${esc(V.Uno)} ${esc(r.codigo)}</span><span class="pc-sap">`);
+      const prox = diaSel === 'proximo' && D.proximo && D.proximo.clientes[sap];
+      const extraProx = prox && c ? `<span>En ${esc(D.proximo.mes)}: <b style="display:inline;font-size:inherit">${esc(PRIO[tipo].nombre)}</b> · ${plural(prox[1], 'punto')}${tipo !== c[4] ? ` · ${tipo < c[4] ? 'sube' : 'baja'}` : ' · igual'}</span>` : '';
+      if (c) return popupCliente(c).replace('<span class="pc-sap">', `<span>${esc(V.Uno)} ${esc(r.codigo)}</span>${extraProx}<span class="pc-sap">`);
       return `<div class="pc"><div class="pc-cab p3"><b>${esc(nombre || 'Cliente sin nombre')}</b><span class="pc-sap">SAP <strong>${esc(sap)}</strong></span>
         <span>${esc(V.Uno)} ${esc(r.codigo)} · ${PRIO[tipo].nombre}</span></div>${enlacesMapa(lat, lon)}
         <dl class="pc-cuerpo">${fila('Jefatura', esc(r.jefatura))}</dl></div>`;
@@ -2266,21 +2355,25 @@ const Ice = (function () {
       const otros = r.puntos.filter(p => !p[4]);
       const t = cuentaTipos(r.puntos);
       const cont = $(I('Detalle'));
+      // Con «próximo mes» el tipo es el de ese mes y al lado va el de este mes si cambia
+      const prox = diaSel === 'proximo' && D.proximo;
+      const fila = (p, k) => filaClienteRuta(p, k, prox ? tipoActual(p[2]) : null);
+      const cambian = prox ? ice.filter(p => tipoActual(p[2]) !== p[4]).length : 0;
       cont.innerHTML = `<div class="ruta-detalle-cab"><div>
           <h3>${esc(V.Uno)} ${esc(r.codigo)}</h3>
-          <p>${esc(r.jefatura || 'Sin jefatura')} · ${plural(r.puntos.length, 'cliente')} ${diaSel === 'hoy' ? 'hoy' : 'mañana'} · ICE: ${num(t[1] || 0)} P1, ${num(t[2] || 0)} P2, ${num(t[3] || 0)} P3, ${num(t[4] || 0)} NP</p></div>
+          <p>${esc(r.jefatura || 'Sin jefatura')} · ${plural(r.puntos.length, 'cliente')} ${textoDia(diaSel)} · ICE${prox ? ` en ${esc(D.proximo.mes)}` : ''}: ${num(t[1] || 0)} P1, ${num(t[2] || 0)} P2, ${num(t[3] || 0)} P3, ${num(t[4] || 0)} NP${prox ? ` · cambian de tipo ${num(cambian)}` : ''}</p></div>
           ${otros.length ? `<button type="button" class="ice-btn sec" id="${I('VerOtros')}" aria-expanded="false">Ver los ${num(otros.length)} clientes no ICE</button>` : ''}</div>
         <div class="tabla-scroll"><table class="ice-tabla">
-          <thead><tr><th class="izq">#</th><th class="izq">Tipo</th><th class="izq">SAP</th><th class="izq">Cliente</th><th class="izq">Dirección</th><th>Último ICE</th><th>ICE ${esc(D.mes)}</th><th class="izq">ÉPICA del mes</th></tr></thead>
-          <tbody id="${I('Filas')}">${ice.length ? ice.map((p, k) => filaClienteRuta(p, k + 1)).join('') : `<tr><td class="izq muted" colspan="8">${esc(V.estaUno)} no tiene clientes ICE.</td></tr>`}</tbody>
+          <thead><tr><th class="izq">#</th><th class="izq">${prox ? `Tipo en ${esc(D.proximo.mes)}` : 'Tipo'}</th><th class="izq">SAP</th><th class="izq">Cliente</th><th class="izq">Dirección</th><th>Último ICE</th><th>ICE ${esc(D.mes)}</th><th class="izq">ÉPICA del mes</th></tr></thead>
+          <tbody id="${I('Filas')}">${ice.length ? ice.map((p, k) => fila(p, k + 1)).join('') : `<tr><td class="izq muted" colspan="8">${esc(V.estaUno)} no tiene clientes ICE.</td></tr>`}</tbody>
         </table></div>`;
       const btn = $(I('VerOtros'));
       if (btn) btn.addEventListener('click', () => {
         const abierto = btn.getAttribute('aria-expanded') === 'true';
         btn.setAttribute('aria-expanded', !abierto);
         btn.textContent = abierto ? `Ver los ${num(otros.length)} clientes no ICE` : 'Ocultar clientes no ICE';
-        $(I('Filas')).innerHTML = (ice.length ? ice.map((p, k) => filaClienteRuta(p, k + 1)).join('') : '') +
-          (abierto ? '' : otros.map((p, k) => filaClienteRuta(p, ice.length + k + 1)).join(''));
+        $(I('Filas')).innerHTML = (ice.length ? ice.map((p, k) => fila(p, k + 1)).join('') : '') +
+          (abierto ? '' : otros.map((p, k) => fila(p, ice.length + k + 1)).join(''));
       });
     }
 
@@ -2331,7 +2424,11 @@ const Ice = (function () {
   // Rutas de hoy o de mañana de una vista (D.rutas.hoy, D.farmers.hoy...), solo con los
   // clientes del canal elegido (rutas[].canales: canal de cada punto)
   function rutasVista(V, dia) {
-    const R = V.datos()[dia], sel = canalVista(V);
+    let R = V.datos()[dia === 'proximo' ? 'hoy' : dia];
+    const sel = canalVista(V);
+    // «Clientes hoy calculados para próximo mes»: las rutas de hoy con el tipo de cada
+    // cliente ICE ya calculado para el mes siguiente
+    if (dia === 'proximo') R = { ...R, rutas: R.rutas.map(r => ({ ...r, puntos: r.puntos.map(p => p[4] ? [...p.slice(0, 4), tipoProximo(p[2], p[4]), ...p.slice(5)] : p) })) };
     if (sel == null) return R;
     return { ...R, rutas: R.rutas.map(r => ({ ...r, puntos: r.puntos.filter((p, k) => r.canales[k] === sel) })).filter(r => r.puntos.length) };
   }

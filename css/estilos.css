@@ -929,3 +929,58 @@ body.modo-lider .delta.mal { color: #FF6B6B; }
 .ld-tabla th, .ld-tabla td { padding: 9px 8px; }
 .ld-tabla thead th { font-size: 10.5px; letter-spacing: .05em; }
 body.modo-unidad button:not(.ficha-cerrar), body.modo-lider button:not(.ficha-cerrar) { border-radius: 0; }
+
+/* ── Líder: pestaña Cálculo de pagos (js/lider.js, paginaPagos) ── */
+.ld-pagos-botones { display: flex; flex-wrap: wrap; gap: 10px; }
+.ld-btn.rojo { background: #F40000; border-color: #F40000; color: #FFFFFF; }
+.ld-btn.rojo:hover { background: #FFFFFF; border-color: #FFFFFF; color: #000000; }
+.ld-btn:disabled { opacity: .45; cursor: not-allowed; }
+.ld-btn:disabled:hover { background: #FFFFFF; border-color: #FFFFFF; color: #000000; }
+.ld-pagos .tabla-scroll { margin-top: 12px; }
+.ld-tabla-pagos tbody tr { cursor: pointer; }
+.ld-tabla-pagos tbody tr:focus-visible { outline: 2px solid #FFFFFF; outline-offset: -2px; }
+.ld-verde { color: #3dbb3d; }
+.ld-calc { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(300px, 1.25fr); gap: 18px 28px; align-items: start; }
+.ld-calc-entradas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 14px; }
+.ld-campo { display: flex; flex-direction: column; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--ld-tinta2); min-width: 0; }
+.ld-campo.ancho { grid-column: 1 / -1; }
+.ld-campo small { text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--ld-muted); margin-left: 6px; }
+.ld-campo input[type="number"], .ld-campo select { width: 100%; min-height: 42px; padding: 8px 10px; background: #000000; color: #FFFFFF; border: 2px solid #4D4D4D; border-radius: 0; font-size: 16px; font-weight: 700; letter-spacing: 0; text-transform: none; font-variant-numeric: tabular-nums; }
+.ld-campo input[type="number"]:focus, .ld-campo select:focus { border-color: #FFFFFF; outline: none; }
+.ld-deslizador { display: grid; grid-template-columns: 1fr 96px; gap: 12px; align-items: center; }
+.ld-deslizador input[type="range"] { width: 100%; accent-color: #F40000; min-height: 32px; }
+.ld-calc-partes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ld-calc-parte { background: #1A1A1A; border-top: 4px solid #FFFFFF; padding: 14px 16px; }
+.ld-calc-parte .ld-valor small { font-size: 13px; color: var(--ld-muted); font-weight: 600; margin-left: 4px; }
+.ld-calc-parte .ld-tile-sub + .ld-tile-sub { margin-top: 6px; }
+.ld-sig { color: var(--ld-muted); }
+.ld-sig b { color: #FFFFFF; }
+.ld-calc-total { margin-top: 10px; background: #F40000; color: #FFFFFF; padding: 16px 18px; }
+.ld-calc-total .ld-etq, .ld-calc-total .ld-hero-sub, .ld-calc-total .ld-hero-nota { color: #FFFFFF; }
+.ld-calc-total .ld-grande small { font-size: .45em; margin-left: 4px; }
+.ld-calc-dinero { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 14px 0 0; }
+.ld-calc-dinero div { border-top: 1px solid rgba(255,255,255,.5); padding-top: 6px; min-width: 0; }
+.ld-calc-dinero dt { font-size: 10.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.ld-calc-dinero dd { margin: 4px 0 0; font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ld-calc-dinero .neto { border-top: 3px solid #FFFFFF; }
+.ld-calc-dinero .neto dd { font-size: 22px; }
+.ld-calc-tablas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 28px; margin-top: 20px; }
+.ld-calc-mitades { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; align-items: start; }
+.ld-calc-tabla h3 { font-size: 13px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 8px; }
+.ld-tabla-pago th, .ld-tabla-pago td { padding: 5px 10px; }
+.ld-tabla-pago tbody tr { cursor: pointer; }
+.ld-tabla-pago tr.meta > * { background: #FFB000; color: #000000; font-weight: 800; }
+.ld-tabla-pago tr.actual > * { background: #FFFFFF; color: #000000; font-weight: 800; }
+.ld-tabla-pago tbody tr.actual:hover > *, .ld-tabla-pago tbody tr.meta:hover > * { filter: brightness(.92); }
+@media (max-width: 900px) {
+  .ld-calc { grid-template-columns: 1fr; }
+  .ld-calc-dinero { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ld-calc-dinero .neto { grid-column: 1 / -1; }
+}
+@media (max-width: 560px) {
+  .ld-calc-entradas { grid-template-columns: 1fr 1fr; }
+  .ld-calc-entradas .ld-campo:nth-child(3) { grid-column: 1 / -1; }
+  .ld-calc-partes, .ld-calc-tablas { grid-template-columns: 1fr; }
+  .ld-deslizador { grid-template-columns: 1fr 84px; }
+}
+.ld-pagos-botones .ld-btn { white-space: normal; text-align: left; max-width: 100%; line-height: 1.3; }

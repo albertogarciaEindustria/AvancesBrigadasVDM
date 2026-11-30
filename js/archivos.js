@@ -2,7 +2,9 @@
  * (los usan el sitio de brigadistas y el sitio ICE):
  *   - ZIP con uno o varios archivos (deflate con CompressionStream si el
  *     navegador puede; si no, guardados tal cual)
- *   - Excel .xlsx de una hoja, listo para importar en Google My Maps
+ *   - Excel .xlsx de una hoja, listo para importar en Google My Maps, y Excel de
+ *     varias hojas con formato (libro: pesos, porcentajes, título y notas; lo usa
+ *     el cálculo de pagos del líder)
  *   - KML de los polígonos de concentración (Programas/poligonos_ice.py), que
  *     se descarga como KMZ (un ZIP con doc.kml), y KMZ por carpetas para los
  *     polígonos del sitio ICE (jefaturas, concentración y zonas que restan) */
@@ -105,6 +107,97 @@ const Archivos = (function () {
     return new Uint8Array(await blob.arrayBuffer());
   }
 
+  // ── Excel de varias hojas con formato ─────────────────────────────────
+  // Cada hoja: {nombre, titulo?, subtitulo?, columnas: [{titulo, ancho, formato}], filas,
+  // notas?: [texto], filtro?: true}. Arriba van el título (rojo) y el subtítulo, luego la
+  // tabla con encabezado blanco sobre rojo (fijo al bajar) y abajo las notas. Una fila
+  // puede ser {total: true, celdas: [...]} (en negritas). Formatos de columna: 'entero',
+  // 'dec1', 'dec2', 'pct1' y 'pct0' (fracción: 0.853 se ve 85.3 %) y 'dinero' ($1,234.56).
+  const FORMATOS = { entero: 1, dec1: 2, dec2: 3, pct1: 4, pct0: 5, dinero: 6 };
+  const ESTILOS_LIBRO = `${XML}<styleSheet xmlns="${NS}/spreadsheetml/2006/main">
+<numFmts count="3"><numFmt numFmtId="164" formatCode="0.0"/><numFmt numFmtId="165" formatCode="0.0%"/><numFmt numFmtId="166" formatCode="&quot;$&quot;#,##0.00"/></numFmts>
+<fonts count="5"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="15"/><color rgb="FFF40000"/><name val="Calibri"/></font><font><sz val="10"/><color rgb="FF4D4D4D"/><name val="Calibri"/></font></fonts>
+<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF40000"/><bgColor indexed="64"/></patternFill></fill></fills>
+<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top style="thin"><color rgb="FF000000"/></top><bottom/><diagonal/></border></borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="17">
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+<xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+<xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+<xf numFmtId="9" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+<xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+<xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf>
+<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+<xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf>
+<xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1"/>
+<xf numFmtId="3" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyNumberFormat="1"/>
+<xf numFmtId="164" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyNumberFormat="1"/>
+<xf numFmtId="4" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyNumberFormat="1"/>
+<xf numFmtId="165" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyNumberFormat="1"/>
+<xf numFmtId="9" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyNumberFormat="1"/>
+<xf numFmtId="166" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyNumberFormat="1"/>
+</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+
+  /** Uint8Array del .xlsx con las hojas dadas (ver arriba). */
+  async function libro(hojas) {
+    const celda = (v, ref, s) => {
+      if (v == null || v === '') return s ? `<c r="${ref}" s="${s}"/>` : '';
+      if (typeof v === 'number' && Number.isFinite(v)) return `<c r="${ref}"${s ? ` s="${s}"` : ''}><v>${v}</v></c>`;
+      return `<c r="${ref}"${s ? ` s="${s}"` : ''} t="inlineStr"><is><t xml:space="preserve">${esc(limpio(v))}</t></is></c>`;
+    };
+    const nombres = new Set();
+    const nombreHoja = h => {
+      let n = limpio(h.nombre).replace(/[\\/?*[\]:]/g, ' ').slice(0, 31) || 'Hoja';
+      for (let i = 2; nombres.has(n.toLowerCase()); i++) n = `${n.slice(0, 28)} ${i}`;
+      nombres.add(n.toLowerCase());
+      return n;
+    };
+    const hojaXml = h => {
+      const nc = h.columnas.length, ult = letra(nc - 1), filas = [], unir = [];
+      let r = 1;
+      if (h.titulo) { filas.push(`<row r="${r}" ht="24" customHeight="1">${celda(h.titulo, `A${r}`, 8)}</row>`); unir.push(`A${r}:${ult}${r}`); r++; }
+      if (h.subtitulo) { filas.push(`<row r="${r}" ht="${Math.min(90, 15 * Math.ceil(String(h.subtitulo).length / 150))}" customHeight="1">${celda(h.subtitulo, `A${r}`, 9)}</row>`); unir.push(`A${r}:${ult}${r}`); r++; }
+      if (r > 1) r++;
+      const cab = r;
+      filas.push(`<row r="${r}" ht="42" customHeight="1">${h.columnas.map((c, j) => celda(c.titulo, `${letra(j)}${r}`, 7)).join('')}</row>`);
+      r++;
+      for (const f of h.filas) {
+        const total = !Array.isArray(f) && f.total, valores = Array.isArray(f) ? f : f.celdas;
+        filas.push(`<row r="${r}">${valores.map((v, j) => celda(v, `${letra(j)}${r}`, (FORMATOS[h.columnas[j].formato] || 0) + (total ? 10 : 0))).join('')}</row>`);
+        r++;
+      }
+      const finTabla = r - 1;
+      if (h.notas && h.notas.length) {
+        r++;
+        for (const n of h.notas) {
+          filas.push(`<row r="${r}" ht="${Math.min(120, 15 * Math.ceil(String(n).length / 150))}" customHeight="1">${celda(n, `A${r}`, 9)}</row>`);
+          unir.push(`A${r}:${ult}${r}`);
+          r++;
+        }
+      }
+      return `${XML}<worksheet xmlns="${NS}/spreadsheetml/2006/main"><dimension ref="A1:${ult}${Math.max(r - 1, 1)}"/>`
+        + `<sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane ySplit="${cab}" topLeftCell="A${cab + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>`
+        + `<cols>${h.columnas.map((c, j) => `<col min="${j + 1}" max="${j + 1}" width="${c.ancho || 14}" customWidth="1"/>`).join('')}</cols>`
+        + `<sheetData>${filas.join('')}</sheetData>`
+        + (h.filtro !== false && h.filas.length ? `<autoFilter ref="A${cab}:${ult}${finTabla}"/>` : '')
+        + (unir.length ? `<mergeCells count="${unir.length}">${unir.map(m => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>` : '')
+        + '</worksheet>';
+    };
+    const nombresHojas = hojas.map(nombreHoja);
+    const archivos = [
+      ['[Content_Types].xml', `${XML}<Types xmlns="${NS}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${hojas.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`],
+      ['_rels/.rels', `${XML}<Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+      ['xl/workbook.xml', `${XML}<workbook xmlns="${NS}/spreadsheetml/2006/main" xmlns:r="${NS}/officeDocument/2006/relationships"><sheets>${nombresHojas.map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`],
+      ['xl/_rels/workbook.xml.rels', `${XML}<Relationships xmlns="${NS}/package/2006/relationships">${hojas.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${NS}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${hojas.length + 1}" Type="${NS}/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+      ['xl/styles.xml', ESTILOS_LIBRO],
+      ...hojas.map((h, i) => [`xl/worksheets/sheet${i + 1}.xml`, hojaXml(h)]),
+    ];
+    const blob = await zip(archivos.map(([nombre, datos]) => ({ nombre, datos })));
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+
   // ── KML de los polígonos ──────────────────────────────────────────────
   /** KML de un resultado de poligonos_ice.calcular (solo polígonos). `peso` =
    *  cómo se llama lo que pesa cada cliente ('evaluaciones', 'días con ÉPICA'). */
@@ -199,5 +292,5 @@ ${cuerpo}
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
-  return { NIVELES, zip, xlsx, kmlPoligonos, kmz, kmzCarpetas, descargar };
+  return { NIVELES, zip, xlsx, libro, kmlPoligonos, kmz, kmzCarpetas, descargar };
 })();

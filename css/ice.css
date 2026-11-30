@@ -579,3 +579,23 @@ body.ck-abierto { overflow: hidden; }
 .pv-leyenda i { width: 14px; height: 14px; border: 1px solid var(--gris-marca); }
 .pv-leyenda i.vacio { background: var(--blanco); }
 .pv-leyenda i.dom { background: repeating-linear-gradient(135deg, #F2F0EC 0 3px, #DED9D1 3px 4px); }
+
+/* Próximo mes: Preventa «Clientes hoy calculados para próximo mes», Mix e Información del sistema */
+.ice-descargas .descarga-estado { flex-basis: 100%; margin: 0; }
+.ice-descargas .descarga-estado:empty { display: none; }
+.ice-tabla td.nowrap { white-space: nowrap; }
+.prio-cambio { display: inline-block; margin-left: 4px; font-size: 11px; font-weight: 800; white-space: nowrap; }
+.prio-cambio.sube { color: var(--negro); }
+.prio-cambio.baja { color: var(--coke-osc); }
+.proximo-nota { margin-top: 8px; padding: 10px 14px; background: var(--gris-1); border-left: 6px solid var(--negro); font-size: 12.5px; line-height: 1.55; color: var(--tinta2); }
+.proximo-nota b { color: var(--negro); }
+.proximo-tipos { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 6px !important; }
+.proximo-tipos > span { display: inline-flex; align-items: center; gap: 6px; }
+.tabla-mix .mix-d { border-left: 0; white-space: nowrap; }
+.mix-cambio { font-size: 11.5px; font-weight: 700; color: var(--tinta3); }
+.mix-cambio.mas { color: var(--negro); }
+.mix-cambio.menos { color: var(--coke-osc); }
+.tabla-mov td { text-align: center; }
+.tabla-mov td.mov-igual { background: var(--gris-2); font-weight: 800; }
+.tabla-mov td.mov-sube { color: var(--negro); }
+.tabla-mov td.mov-baja { color: var(--coke-osc); }

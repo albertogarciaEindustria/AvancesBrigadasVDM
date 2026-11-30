@@ -1,6 +1,8 @@
 /* Página LiderBrigadasVDM: tablero negro con las métricas de las 5 unidades
- * operativas (tabla de /avancegloballider y gráficas), mapa de NoGeo y mapa de
- * rutas activas con los Jóvenes Construyendo el Futuro. */
+ * operativas (tabla de /avancegloballider y gráficas), mapa de NoGeo, mapa de
+ * rutas activas con los Jóvenes Construyendo el Futuro y cálculo de pagos
+ * (estimado del mes por brigadista, Excel del mes anterior y del actual, y
+ * calculadora con las tablas de pago). */
 const Lider = (function () {
   'use strict';
   const { esc, num, pct } = Util;
@@ -11,6 +13,7 @@ const Lider = (function () {
   const FORMAS = ['circulo', 'cuadro', 'triangulo', 'rombo', 'cruz'];
   const COLOR_KOF = '#f0efec';
   const RIESGO = '#e66767';
+  const TACTIL_LD = window.matchMedia('(pointer: coarse)').matches;
 
   let D = null, opc = {}, colorDe = {}, formaDe = {}, mapaN = null, mapaJ = null;
   // Jóvenes del Futuro: número de la última unidad pedida (descifrar tarda),
@@ -61,6 +64,7 @@ const Lider = (function () {
         <button role="tab" id="ldTabTablero" aria-controls="ldPanelTablero" aria-selected="true" data-pestana="tablero">Tablero</button>
         <button role="tab" id="ldTabNogeo" aria-controls="ldPanelNogeo" aria-selected="false" tabindex="-1" data-pestana="nogeo">Mapa NoGeo</button>
         <button role="tab" id="ldTabJcf" aria-controls="ldPanelJcf" aria-selected="false" tabindex="-1" data-pestana="jcf">Jóvenes del Futuro</button>
+        ${D.pagos ? '<button role="tab" id="ldTabPagos" aria-controls="ldPanelPagos" aria-selected="false" tabindex="-1" data-pestana="pagos">Cálculo de pagos</button>' : ''}
       </nav>
 
       <div id="ldPanelTablero" role="tabpanel" aria-labelledby="ldTabTablero">
@@ -107,7 +111,8 @@ const Lider = (function () {
       <p class="ld-pie">Calificación EPICA = EPICA Total (máximo 110) por sesión única. Tendencia: ritmo diario sin domingos; los sábados restantes suman 3 clientes por lugar. NoGeo: cierre a más de ${D.no_geo_metros} m del cliente.</p>
       </div>
       <div id="ldPanelNogeo" class="ld-panel-nogeo" role="tabpanel" aria-labelledby="ldTabNogeo" hidden></div>
-      <div id="ldPanelJcf" class="ld-panel-jcf" role="tabpanel" aria-labelledby="ldTabJcf" hidden></div>`;
+      <div id="ldPanelJcf" class="ld-panel-jcf" role="tabpanel" aria-labelledby="ldTabJcf" hidden></div>
+      ${D.pagos ? '<div id="ldPanelPagos" class="ld-panel-pagos" role="tabpanel" aria-labelledby="ldTabPagos" hidden></div>' : ''}`;
 
     raiz.querySelector('[data-accion="salir"]').addEventListener('click', () => opc.salir && opc.salir());
     raiz.querySelectorAll('[data-abrir]').forEach(b => b.addEventListener('click', async () => {
@@ -139,9 +144,11 @@ const Lider = (function () {
     document.getElementById('ldPanelTablero').hidden = cual !== 'tablero';
     document.getElementById('ldPanelNogeo').hidden = cual !== 'nogeo';
     document.getElementById('ldPanelJcf').hidden = cual !== 'jcf';
+    if (D.pagos) document.getElementById('ldPanelPagos').hidden = cual !== 'pagos';
     Graficas.Tip.hide();
     if (cual === 'nogeo') paginaNogeo();
     if (cual === 'jcf') paginaJovenes();
+    if (cual === 'pagos') paginaPagos();
   }
 
   function tile(etiqueta, valor, sub, estado) {
@@ -619,6 +626,312 @@ const Lider = (function () {
       titulo: 'Precisión GEO del cierre', segmentos: SEG, categorias: us,
       valores: us.map(u => claves.map(k => (D.distancias[u] || {})[k] || 0)),
     });
+  }
+
+  // ── Página "Cálculo de pagos" ─────────────────────────────────────────
+  // Pago = parte fija + parte variable. La variable se reparte: peso_calificacion % según
+  // la calificación EPICA (tabla de calificación: 85 % paga el 100 %) y peso_clientes %
+  // según los clientes únicos evaluados (tabla de alcance: objetivo_clientes = 100 %). De
+  // cada tabla se usa el renglón más alto que ya se alcanzó; abajo del primero no paga.
+  // Datos, tablas y pesos: D.pagos (Programas/publica_avance.py, _pagos). Los montos de la
+  // calculadora se quedan solo en este navegador (localStorage) y los usa el Excel.
+  const CLAVE_MONTOS = 'ldPagosMontos';
+  const P = () => D.pagos;
+  const redondeo6 = x => Math.round(x * 1e6) / 1e6;
+  const alcanza = (f, v) => f[2] ? v > f[0] : v >= f[0];
+  // Renglón de una tabla [[desde, % de pago, (estricto)]] que alcanza v; null si no llega al primero
+  function renglon(tabla, v) {
+    if (v == null || !Number.isFinite(v)) return null;
+    let r = null;
+    for (const f of tabla) if (alcanza(f, redondeo6(v))) r = f;
+    return r;
+  }
+  // Primer renglón que aún no alcanza v (null si ya está en el último)
+  const siguienteRenglon = (tabla, v) => tabla.find(f => !alcanza(f, v == null ? -Infinity : redondeo6(v))) || null;
+  const textoRenglon = (f, unidad = '%') => f ? (f[2] ? `más de ${num(f[0])}${unidad}` : `${num(f[0])}${unidad}`) : '';
+  const calificacionDe = promedio => promedio == null ? null : promedio / P().calificacion_maxima * 100;
+  const alcanceDe = clientes => clientes == null ? null : clientes / P().objetivo_clientes * 100;
+  // Clientes mínimos para alcanzar el renglón f de la tabla de alcance
+  const clientesPara = f => f[2] ? Math.floor(f[0] * P().objetivo_clientes / 100) + 1 : Math.ceil(redondeo6(f[0] * P().objetivo_clientes / 100));
+  // Promedio EPICA mínimo para el renglón f de la tabla de calificación (a centésimas, hacia arriba)
+  const promedioPara = f => Math.ceil(redondeo6(f[0] * P().calificacion_maxima / 100) * 100) / 100;
+
+  /** Pago de una calificación (en %) y unos clientes únicos: renglones, % de pago de cada
+   *  parte y variable ganado en % de la variable al 100 %. */
+  function pagoDe(calificacion, clientes) {
+    const T = P().tablas, rc = renglon(T.calificacion, calificacion), ra = renglon(T.clientes, alcanceDe(clientes));
+    const pc = rc ? rc[1] : 0, pa = ra ? ra[1] : 0;
+    return { rc, ra, pc, pa, aporteC: P().peso_calificacion * pc / 100, aporteA: P().peso_clientes * pa / 100,
+             variable: (P().peso_calificacion * pc + P().peso_clientes * pa) / 100 };
+  }
+
+  function leerMontos() {
+    let m = {};
+    try { m = JSON.parse(localStorage.getItem(CLAVE_MONTOS) || '{}') || {}; } catch (e) { m = {}; }
+    const n = v => (v === '' || v == null || !Number.isFinite(+v)) ? null : +v;
+    return { fijo: n(m.fijo), variable: n(m.variable), deducciones: m.deducciones === undefined ? P().deducciones : n(m.deducciones) };
+  }
+  function guardarMontos(m) {
+    try { localStorage.setItem(CLAVE_MONTOS, JSON.stringify(m)); } catch (e) { /* sin almacenamiento: solo esta vez */ }
+  }
+  const pesos = v => v == null ? '—' : `$${num(v, 2)}`;
+  const conDinero = m => m.fijo != null && m.variable != null;
+  function dineroDe(m, variablePct) {
+    if (!conDinero(m)) return null;
+    const variable = m.variable * variablePct / 100, bruto = m.fijo + variable;
+    return { variable, bruto, neto: bruto - (m.deducciones || 0) };
+  }
+
+  // Mes del cálculo: 'actual' o 'anterior' (cierre guardado). Si su corte es del último día
+  // del mes se usan sus clientes (el total); si no, los estimados a fin de mes (tendencia)
+  const usaTendencia = M => !M.cerrado;
+  const clientesUsados = (b, M) => usaTendencia(M) ? b.tendencia : b.clientes;
+
+  function filasPago(M, cual) {
+    return M.brigadistas.map(b => {
+      const usados = clientesUsados(b, M), cal = calificacionDe(b.promedio);
+      return { b, usados, cal, alc: alcanceDe(usados), p: pagoDe(cal, usados) };
+    });
+  }
+
+  function paginaPagos() {
+    const panel = document.getElementById('ldPanelPagos');
+    if (panel.childElementCount) return;
+    const A = P().actual, Ant = P().anterior;
+    const montos = leerMontos();
+    const textoMes = (M, cual) => cual === 'actual'
+      ? (M.cerrado ? `cierre de ${M.mes} (mes completo)` : `estimado de ${M.mes} al corte del ${M.corte_texto} (día ${M.dia_corte} de ${M.dias_mes})`)
+      : `cierre guardado de ${M.mes}: corte del ${M.corte_texto}${M.cerrado ? '' : ` (el último que se guardó; faltan los días ${M.dia_corte + 1} a ${M.dias_mes}, así que sus clientes de fin de mes se estiman con la tendencia de ese corte)`}`;
+    panel.innerHTML = `
+      ${bloque('Estimado de pago del mes', `Cómo va el pago variable de cada brigadista en ${esc(A.mes)}: ${esc(textoMes(A, 'actual'))}. ${A.cerrado ? 'Clientes únicos del mes completo' : 'Clientes únicos estimados a fin de mes con la tendencia del tablero'} y promedio EPICA actual (÷ ${P().calificacion_maxima} = calificación %). ${P().peso_calificacion} % del variable sale de la calificación y ${P().peso_clientes} % de los clientes. ${TACTIL_LD ? 'Toca' : 'Haz clic en'} un brigadista para llevarlo a la calculadora.`, `
+        <div class="ld-pagos-botones">
+          <button type="button" class="ld-btn" data-excel="anterior"${Ant ? '' : ' disabled'}>Mes anterior${Ant ? ` · ${esc(Ant.mes)}` : ''} (Excel)</button>
+          <button type="button" class="ld-btn rojo" data-excel="actual">Mes actual estimado · ${esc(A.mes)} (Excel)</button>
+        </div>
+        <p class="ld-nota" id="ldPagosEstado" role="status" aria-live="polite">${Ant ? `Mes anterior = ${esc(textoMes(Ant, 'anterior'))}.` : 'Aún no hay cierre guardado del mes anterior.'} Los Excel traen los pesos si escribes tus montos en la calculadora de abajo.</p>
+        <div class="tabla-scroll" id="ldPagosTabla"></div>`, 'ld-pagos')}
+      ${bloque('Calculadora de pago', `Mueve la calificación y los clientes para ver cuánto se gana. La parte fija se queda fija; la variable se parte en ${P().peso_calificacion} % por calificación (85 % de calificación = 100 % de pago) y ${P().peso_clientes} % por clientes únicos evaluados (${num(P().objetivo_clientes)} = 100 %); si se supera, cada tabla paga extra hasta su tope. Tus montos se quedan guardados solo en este navegador.`, `
+        <div class="ld-calc">
+          <div class="ld-calc-entradas">
+            <label class="ld-campo"><span>Sueldo fijo del mes ($)</span><input type="number" id="calcFijo" min="0" step="0.01" inputmode="decimal" placeholder="Ej. 9000" value="${montos.fijo ?? ''}"></label>
+            <label class="ld-campo"><span>Variable al 100 % ($)</span><input type="number" id="calcVariable" min="0" step="0.01" inputmode="decimal" placeholder="Ej. 3000" value="${montos.variable ?? ''}"></label>
+            <label class="ld-campo"><span>Total deducciones ($)</span><input type="number" id="calcDeducciones" min="0" step="0.01" inputmode="decimal" value="${montos.deducciones ?? ''}"></label>
+            <label class="ld-campo ancho"><span>Llevar a un brigadista (${esc(A.mes)})</span>
+              <select id="calcBrigadista"><option value="">— Elegir —</option>${A.brigadistas.map((b, i) => `<option value="${i}">${esc(b.clave)} · ${esc(b.vacante ? 'Vacante' : b.nombre)}</option>`).join('')}</select></label>
+            <div class="ld-campo ancho">
+              <span>Calificación EPICA (%) <small id="calcCalNota"></small></span>
+              <div class="ld-deslizador"><input type="range" id="calcCalRango" min="55" max="100" step="0.1" value="85" aria-label="Calificación EPICA en porcentaje"><input type="number" id="calcCal" min="0" max="100" step="0.1" value="85" inputmode="decimal" aria-label="Calificación EPICA en porcentaje"></div>
+            </div>
+            <div class="ld-campo ancho">
+              <span>Clientes únicos evaluados <small id="calcCliNota"></small></span>
+              <div class="ld-deslizador"><input type="range" id="calcCliRango" min="0" max="300" step="1" value="${P().objetivo_clientes}" aria-label="Clientes únicos evaluados"><input type="number" id="calcCli" min="0" max="999" step="1" value="${P().objetivo_clientes}" inputmode="numeric" aria-label="Clientes únicos evaluados"></div>
+            </div>
+          </div>
+          <div class="ld-calc-salida" id="calcSalida" aria-live="polite"></div>
+        </div>
+        <div class="ld-calc-tablas" id="calcTablas"></div>
+        <p class="ld-nota">De cada tabla se usa el renglón más alto que ya se alcanzó (85.9 % paga como 85 %); abajo de ${num(P().tablas.calificacion[0][0])} % de calificación o de ${num(P().tablas.clientes[0][0])} % de alcance esa parte no paga. Es una estimación para planear: el pago oficial lo calcula nómina.</p>`, 'ld-pagos')}`;
+
+    const $ = id => document.getElementById(id);
+    const entrada = id => { const v = $(id).value; return v === '' ? null : +v; };
+    const montosDeEntradas = () => ({ fijo: entrada('calcFijo'), variable: entrada('calcVariable'), deducciones: entrada('calcDeducciones') });
+
+    function pintarTabla() {
+      const m = montosDeEntradas(), dinero = conDinero(m);
+      const filas = filasPago(A, 'actual');
+      $('ldPagosTabla').innerHTML = `<table class="ld-tabla ld-tabla-pagos">
+        <thead><tr><th scope="col">Clave</th><th scope="col">Nombre</th><th scope="col">Unidad</th>
+          <th scope="col" class="num">Clientes<br>al corte</th>${A.cerrado ? '' : '<th scope="col" class="num">Estimado<br>fin de mes</th>'}
+          <th scope="col" class="num">Alcance</th><th scope="col" class="num">Pago<br>clientes</th>
+          <th scope="col" class="num">Promedio<br>EPICA</th><th scope="col" class="num">Califi-<br>cación</th><th scope="col" class="num">Pago<br>calificación</th>
+          <th scope="col" class="num">Variable<br>ganado</th>${dinero ? '<th scope="col" class="num">Neto<br>estimado</th>' : ''}</tr></thead>
+        <tbody>${filas.map(({ b, usados, cal, alc, p }, i) => {
+          const d = b.vacante ? null : dineroDe(m, p.variable);
+          return `<tr class="${b.vacante ? 'vacante' : ''}" data-i="${i}" tabindex="0" title="Llevar a la calculadora">
+            <td>${esc(b.clave)}</td><td>${b.vacante ? '<span class="tag-vac">Vacante</span>' : esc(b.nombre)}</td><td>${swatch(b.unidad)}${esc(b.unidad)}</td>
+            <td class="num">${num(b.clientes)}</td>${A.cerrado ? '' : `<td class="num">${num(usados)}</td>`}
+            <td class="num">${alc == null ? '—' : pct(alc)}</td><td class="num"><b>${num(p.pa)}%</b></td>
+            <td class="num">${b.promedio == null ? '—' : num(b.promedio, 1)}</td><td class="num">${cal == null ? '—' : pct(cal)}</td><td class="num"><b>${num(p.pc)}%</b></td>
+            <td class="num"><b class="${p.variable >= 100 ? 'ld-verde' : p.variable < 50 ? 'ld-rojo' : ''}">${pct(p.variable)}</b></td>${dinero ? `<td class="num">${d ? pesos(d.neto) : '<span class="muted">—</span>'}</td>` : ''}</tr>`;
+        }).join('')}</tbody></table>`;
+      $('ldPagosTabla').querySelectorAll('tbody tr').forEach(tr => {
+        const llevar = () => cargarBrigadista(+tr.dataset.i, true);
+        tr.addEventListener('click', llevar);
+        tr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); llevar(); } });
+      });
+    }
+
+    function cargarBrigadista(i, desplazar) {
+      const b = A.brigadistas[i];
+      if (!b) return;
+      $('calcBrigadista').value = String(i);
+      const cal = calificacionDe(b.promedio);
+      fijar('cal', cal == null ? 0 : Math.round(cal * 10) / 10);
+      fijar('cli', clientesUsados(b, A) || 0);
+      calcular();
+      if (desplazar) $('calcSalida').closest('.ld-bloque').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function fijar(cual, v) {
+      if (cual === 'cal') { $('calcCal').value = v; $('calcCalRango').value = Math.max(55, Math.min(100, v)); }
+      else { $('calcCli').value = v; $('calcCliRango').value = Math.max(0, Math.min(300, v)); }
+    }
+
+    function calcular() {
+      const m = montosDeEntradas();
+      guardarMontos(m);
+      const cal = Math.max(0, Math.min(100, entrada('calcCal') ?? 0)), cli = Math.max(0, Math.round(entrada('calcCli') ?? 0));
+      const p = pagoDe(cal, cli), d = dineroDe(m, p.variable), T = P().tablas;
+      $('calcCalNota').textContent = `≈ ${num(cal * P().calificacion_maxima / 100, 1)} de ${P().calificacion_maxima} en EPICA Total`;
+      $('calcCliNota').textContent = `= ${pct(alcanceDe(cli))} de alcance (${num(P().objetivo_clientes)} = 100 %)`;
+      const sc = siguienteRenglon(T.calificacion, cal), sa = siguienteRenglon(T.clientes, alcanceDe(cli));
+      const extra = (pcNuevo, paNuevo) => {
+        const v = (P().peso_calificacion * pcNuevo + P().peso_clientes * paNuevo) / 100;
+        return conDinero(m) ? ` · <b>+${pesos(m.variable * (v - p.variable) / 100)}</b>` : ` · +${num(v - p.variable, 1)} % del variable`;
+      };
+      const parte = (titulo, peso, r, pagoPct, aporte, sig, textoSig, unidad) => `
+        <div class="ld-calc-parte">
+          <p class="ld-etq">${esc(titulo)} · ${num(peso)} % del variable</p>
+          <p class="ld-valor">${num(pagoPct)}<small>% de pago</small></p>
+          <p class="ld-tile-sub">${r ? `Renglón ${esc(textoRenglon(r, unidad))}` : `Debajo del primer renglón: esta parte no paga`} · aporta <b>${num(aporte, 1)} %</b> del variable</p>
+          ${sig ? `<p class="ld-tile-sub ld-sig">Siguiente: ${textoSig}</p>` : '<p class="ld-tile-sub ld-sig">Ya está en el tope de la tabla.</p>'}
+        </div>`;
+      const sigCal = sc ? `${esc(textoRenglon(sc))} paga ${num(sc[1])} % (≈ ${num(promedioPara(sc), 2)} de ${P().calificacion_maxima} en EPICA)${extra(sc[1], p.pa)}` : '';
+      const sigCli = sa ? `${esc(textoRenglon(sa))} de alcance (${num(clientesPara(sa))} clientes, +${num(clientesPara(sa) - cli)}) paga ${num(sa[1])} %${extra(p.pc, sa[1])}` : '';
+      $('calcSalida').innerHTML = `
+        <div class="ld-calc-partes">
+          ${parte('Calificación', P().peso_calificacion, p.rc, p.pc, p.aporteC, sc, sigCal, '%')}
+          ${parte('Clientes únicos', P().peso_clientes, p.ra, p.pa, p.aporteA, sa, sigCli, '%')}
+        </div>
+        <div class="ld-calc-total">
+          <p class="ld-etq">Variable ganado</p>
+          <p class="ld-grande">${num(p.variable, 1)}<small>%</small></p>
+          <p class="ld-hero-sub">${num(P().peso_calificacion)} % × ${num(p.pc)} % + ${num(P().peso_clientes)} % × ${num(p.pa)} % de la variable al 100 %</p>
+          ${d ? `<dl class="ld-calc-dinero">
+              <div><dt>Fijo</dt><dd>${pesos(m.fijo)}</dd></div>
+              <div><dt>Variable ganado</dt><dd>${pesos(d.variable)}</dd></div>
+              <div><dt>Total bruto</dt><dd>${pesos(d.bruto)}</dd></div>
+              <div><dt>Deducciones</dt><dd>−${pesos(m.deducciones || 0)}</dd></div>
+              <div class="neto"><dt>Neto estimado</dt><dd>${pesos(d.neto)}</dd></div></dl>`
+            : '<p class="ld-hero-nota">Escribe tu sueldo fijo y tu variable al 100 % para ver el pago en pesos.</p>'}
+        </div>`;
+      // Cada tabla en dos mitades lado a lado (como la tabla impresa); se toca un renglón para usarlo
+      const tabla = (titulo, filas, valorActual, col1, accion) => {
+        const mitad = Math.ceil(filas.length / 2);
+        const parte = (desde, hasta) => `<table class="ld-tabla ld-tabla-pago"><thead><tr><th scope="col">${esc(col1)}</th><th scope="col" class="num">% de pago</th></tr></thead>
+          <tbody>${filas.slice(desde, hasta).map((f, k) => `<tr class="${f === valorActual ? 'actual' : ''}${f[1] === 100 ? ' meta' : ''}" data-${accion}="${desde + k}" tabindex="0"><td>${esc(f[2] ? `>${num(f[0])}%` : `${num(f[0])}%`)}</td><td class="num">${num(f[1])}%</td></tr>`).join('')}</tbody></table>`;
+        return `<div class="ld-calc-tabla"><h3>${esc(titulo)}</h3><div class="ld-calc-mitades">${parte(0, mitad)}${parte(mitad, filas.length)}</div></div>`;
+      };
+      $('calcTablas').innerHTML = tabla('Tabla de pago · calificación EPICA', T.calificacion, p.rc, 'Calificación', 'cal')
+        + tabla('Tabla de pago · clientes únicos evaluados', T.clientes, p.ra, 'Alcance', 'cli');
+      $('calcTablas').querySelectorAll('tr[data-cal], tr[data-cli]').forEach(tr => {
+        const ir = () => {
+          if (tr.dataset.cal != null) fijar('cal', T.calificacion[+tr.dataset.cal][0]);
+          else fijar('cli', clientesPara(T.clientes[+tr.dataset.cli]));
+          calcular();
+        };
+        tr.addEventListener('click', ir);
+        tr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ir(); } });
+      });
+      const fila = $('calcTablas').querySelector('tr.actual');
+      if (fila) fila.parentElement.closest('.ld-calc-tabla').classList.add('con-actual');
+    }
+
+    // Deslizador y número van juntos
+    [['calcCalRango', 'calcCal'], ['calcCliRango', 'calcCli']].forEach(([r, n]) => {
+      $(r).addEventListener('input', () => { $(n).value = $(r).value; calcular(); });
+      $(n).addEventListener('input', () => { if ($(n).value !== '') $(r).value = $(n).value; calcular(); });
+    });
+    ['calcFijo', 'calcVariable', 'calcDeducciones'].forEach(id => $(id).addEventListener('input', () => { calcular(); pintarTabla(); }));
+    $('calcBrigadista').addEventListener('change', () => { if ($('calcBrigadista').value !== '') cargarBrigadista(+$('calcBrigadista').value, false); });
+    panel.querySelectorAll('[data-excel]').forEach(b => b.addEventListener('click', async () => {
+      const estado = $('ldPagosEstado'), texto = estado.innerHTML;
+      b.disabled = true;
+      try {
+        await excelPagos(b.dataset.excel, montosDeEntradas());
+      } catch (e) {
+        console.error(e);
+        estado.textContent = 'No se pudo armar el Excel; vuelve a intentarlo.';
+        setTimeout(() => { estado.innerHTML = texto; }, 6000);
+      } finally {
+        b.disabled = false;
+      }
+    }));
+    pintarTabla();
+    calcular();
+  }
+
+  // Excel del pago: 'actual' (estimado del mes, o su total si ya cerró) o 'anterior' (cierre guardado)
+  async function excelPagos(cual, m) {
+    const M = P()[cual];
+    if (!M) return;
+    const dinero = conDinero(m), tend = usaTendencia(M), T = P().tablas;
+    const columnas = [
+      { titulo: 'Clave', ancho: 12 }, { titulo: 'Nombre', ancho: 30 }, { titulo: 'Unidad', ancho: 16 }, { titulo: 'Estado', ancho: 10 },
+      { titulo: 'Evaluaciones (ÉPICAs) del mes', ancho: 13, formato: 'entero' },
+      { titulo: M.cerrado ? 'Clientes únicos del mes' : `Clientes únicos al corte (${M.dia_corte} de ${M.mes})`, ancho: 13, formato: 'entero' },
+      ...(tend ? [{ titulo: 'Clientes únicos estimados a fin de mes (tendencia)', ancho: 15, formato: 'entero' }] : []),
+      { titulo: `Alcance (% de ${P().objetivo_clientes})`, ancho: 11, formato: 'pct1' },
+      { titulo: 'Renglón de alcance', ancho: 13 },
+      { titulo: `Pago por clientes (${P().peso_clientes} % del variable)`, ancho: 13, formato: 'pct0' },
+      { titulo: `Promedio EPICA (de ${P().calificacion_maxima})`, ancho: 12, formato: 'dec2' },
+      { titulo: 'Calificación (%)', ancho: 12, formato: 'pct1' },
+      { titulo: 'Renglón de calificación', ancho: 13 },
+      { titulo: `Pago por calificación (${P().peso_calificacion} % del variable)`, ancho: 13, formato: 'pct0' },
+      { titulo: 'Variable ganado (% de la variable al 100 %)', ancho: 14, formato: 'pct1' },
+      { titulo: 'Clientes que le faltan para el siguiente renglón', ancho: 14, formato: 'entero' },
+      { titulo: 'Puntos de promedio EPICA que le faltan para el siguiente renglón', ancho: 15, formato: 'dec2' },
+      ...(dinero ? [{ titulo: 'Fijo ($)', ancho: 13, formato: 'dinero' }, { titulo: 'Variable ganado ($)', ancho: 14, formato: 'dinero' },
+                    { titulo: 'Total bruto ($)', ancho: 14, formato: 'dinero' }, { titulo: 'Deducciones ($)', ancho: 13, formato: 'dinero' },
+                    { titulo: 'Neto estimado ($)', ancho: 14, formato: 'dinero' }] : []),
+    ];
+    const r2 = x => x == null ? null : Math.round(x * 100) / 100, r6 = x => x == null ? null : Math.round(x * 1e6) / 1e6;
+    const activos = M.brigadistas.filter(b => !b.vacante).length || 1;
+    const filas = filasPago(M, cual).map(({ b, usados, cal, alc, p }) => {
+      const sa = siguienteRenglon(T.clientes, alc), sc = siguienteRenglon(T.calificacion, cal), d = b.vacante ? null : dineroDe(m, p.variable);
+      return [b.clave, b.vacante ? 'Vacante' : b.nombre, b.unidad, b.vacante ? 'Vacante' : 'Activo', b.evaluaciones, b.clientes,
+        ...(tend ? [usados] : []),
+        alc == null ? null : r6(alc / 100), p.ra ? textoRenglon(p.ra) : `Debajo de ${num(T.clientes[0][0])}%`, p.pa / 100,
+        b.promedio, cal == null ? null : r6(cal / 100), p.rc ? textoRenglon(p.rc) : (cal == null ? 'Sin calificación' : `Debajo de ${num(T.calificacion[0][0])}%`), p.pc / 100,
+        r6(p.variable / 100), sa && usados != null ? clientesPara(sa) - usados : null,
+        sc && b.promedio != null ? Math.max(0, r2(promedioPara(sc) - b.promedio)) : null,
+        ...(dinero ? (d ? [m.fijo, r2(d.variable), r2(d.bruto), m.deducciones || 0, r2(d.neto)] : [null, null, null, null, null]) : [])];
+    });
+    const suma = i => filas.reduce((a, f) => a + (f[i] || 0), 0);
+    const iVar = columnas.findIndex(c => c.titulo.startsWith('Variable ganado (%'));
+    // Fila Total: sumas; el variable ganado es el promedio de los lugares activos
+    const total = columnas.map((c, i) => i === 0 ? 'Total' : c.formato === 'entero' && i < iVar ? suma(i)
+      : i === iVar ? r6(filas.reduce((a, f, k) => a + (M.brigadistas[k].vacante ? 0 : f[i] || 0), 0) / activos)
+      : c.formato === 'dinero' ? r2(suma(i)) : null);
+    const titulo = cual === 'actual' ? (M.cerrado ? `Pago de ${M.mes} de ${M.anio} (mes completo)` : `Pago estimado de ${M.mes} de ${M.anio}`)
+      : `Pago de ${M.mes} de ${M.anio} (cierre guardado)`;
+    const subtitulo = cual === 'actual'
+      ? (M.cerrado ? `Mes completo: corte del ${M.corte_texto}.` : `Estimado al corte del ${M.corte_texto} (día ${M.dia_corte} de ${M.dias_mes}): clientes únicos a fin de mes con la tendencia del tablero y promedio EPICA al corte.`)
+      : `Cierre guardado: corte del ${M.corte_texto}${M.cerrado ? ' (mes completo).' : `. Es el último corte que se guardó de ${M.mes} y le faltan los días ${M.dia_corte + 1} a ${M.dias_mes}: los clientes de fin de mes se estiman con la tendencia de ese corte y la calificación es su promedio de ese día${String(M.origen || '').startsWith('comparador') ? ' (a un decimal)' : ''}.`}`;
+    const notas = [
+      `Pago = parte fija + parte variable. La variable se reparte: ${P().peso_calificacion} % según la calificación EPICA (Tabla de Pago Ejecución Calificación EPICApp: 85 % paga el 100 %, 100 % paga el 200 %) y ${P().peso_clientes} % según los clientes únicos evaluados (Tabla de pago Clientes únicos Evaluados: ${P().objetivo_clientes} clientes = 100 % de alcance; más de 125 % paga 140 %). Variable ganado = ${P().peso_calificacion} % × pago por calificación + ${P().peso_clientes} % × pago por clientes.`,
+      `Calificación = promedio EPICA Total del mes (cada sesión una vez, sin las de 0) ÷ ${P().calificacion_maxima} × 100 (${P().calificacion_maxima} es el máximo de EPICA Total). Clientes únicos = clientes distintos que ese brigadista evaluó primero en el mes (los mismos del avance del tablero).`,
+      `De cada tabla se usa el renglón más alto que ya se alcanzó (85.9 % paga como 85 %); abajo de ${num(T.calificacion[0][0])} % de calificación o de ${num(T.clientes[0][0])} % de alcance esa parte no paga. "Le faltan" = cuánto más necesita para el siguiente renglón. En la fila Total, el variable ganado es el promedio de los lugares activos (sin vacantes).`,
+      ...(tend ? ['Estimado: la tendencia es el ritmo diario de clientes sin domingos; los sábados que faltan suman 3 clientes. Con el corte del último día del mes el Excel trae el total del mes en lugar del estimado.'] : []),
+      ...(String(M.origen || '').startsWith('comparador') ? ['Nombres y vacantes: los de UsersBrigadas.JSON de hoy (de ese mes solo se guardaron los números de cada clave).'] : []),
+      dinero ? `Montos usados (los de la calculadora): fijo ${pesos(m.fijo)}, variable al 100 % ${pesos(m.variable)} y deducciones ${pesos(m.deducciones || 0)}, iguales para todos; los lugares vacantes no llevan pesos.`
+        : 'Sin montos: escribe el sueldo fijo y la variable al 100 % en la calculadora de la página para que el Excel traiga los pesos.',
+      `Es una estimación para planear: el pago oficial lo calcula nómina. Generado ${D.generado}.`,
+    ];
+    const tablas = [];
+    for (let i = 0; i < Math.max(T.calificacion.length, T.clientes.length); i++) {
+      const c = T.calificacion[i], a = T.clientes[i];
+      tablas.push([c ? c[0] / 100 : null, c ? c[1] / 100 : null, a ? (a[2] ? `más de ${num(a[0])}%` : a[0] / 100) : null, a ? a[1] / 100 : null]);
+    }
+    const datos = await Archivos.libro([
+      { nombre: cual === 'actual' && !M.cerrado ? 'Pago estimado' : 'Pago', titulo, subtitulo, columnas, filas: [...filas, { total: true, celdas: total }], notas },
+      { nombre: 'Tablas de pago', titulo: 'Tablas de pago', subtitulo: `Variable: ${P().peso_calificacion} % calificación EPICA + ${P().peso_clientes} % clientes únicos evaluados.`, filtro: false,
+        columnas: [{ titulo: 'Calificación EPICA', ancho: 14, formato: 'pct0' }, { titulo: '% de pago (calificación)', ancho: 14, formato: 'pct0' },
+                   { titulo: `Alcance de clientes únicos (${P().objetivo_clientes} = 100 %)`, ancho: 16, formato: 'pct0' }, { titulo: '% de pago (clientes)', ancho: 14, formato: 'pct0' }],
+        filas: tablas },
+    ]);
+    Archivos.descargar(new Blob([datos], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+      `Pagos_Brigadistas_${M.clave}_${cual === 'actual' && !M.cerrado ? 'estimado' : 'cierre'}.xlsx`);
   }
 
   return { render };
