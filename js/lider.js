@@ -634,8 +634,9 @@ const Lider = (function () {
   // 100 %) y peso_clientes % según las ÉPICAs = clientes únicos evaluados (tabla de alcance:
   // objetivo_clientes = 100 %). La tabla y los Excel solo llevan ÉPICAs (estimadas o del mes
   // completo), calificación promedio, % de cada parte, total en pesos, deducciones y neto. De cada tabla se usa el renglón más alto que ya se alcanzó;
-  // abajo del primero no paga. Datos, tablas y montos por quincena (iguales para todos):
-  // D.pagos (Programas/publica_avance.py, _pagos); el mes son montos.quincenas quincenas.
+  // abajo del primero no paga. Datos, tablas y montos (iguales para todos; fijo y variable
+  // del mes, deducciones por quincena y montos.quincenas quincenas al mes): D.pagos
+  // (Programas/publica_avance.py, _pagos).
   // Las deducciones se restan o no con un botón, que se recuerda en este navegador.
   const CLAVE_DEDUCCIONES = 'ldPagosDeducciones';
   const P = () => D.pagos;
@@ -675,10 +676,10 @@ const Lider = (function () {
     try { localStorage.setItem(CLAVE_DEDUCCIONES, si ? '1' : '0'); } catch (e) { /* sin almacenamiento: solo esta vez */ }
   }
   const pesos = v => v == null ? '—' : `$${num(v, 2)}`;
-  // Montos del mes: quincenas × el monto de cada quincena (P().montos)
+  // Montos del mes (P().montos): fijo y variable ya son del mes; las deducciones son por quincena
   function montosMes() {
-    const M = P().montos, q = M.quincenas;
-    return { fijo: M.fijo * q, variable: M.variable * q, deducciones: restarDeducciones ? M.deducciones * q : 0 };
+    const M = P().montos;
+    return { fijo: M.fijo, variable: M.variable, deducciones: restarDeducciones ? M.deducciones * M.quincenas : 0 };
   }
   // Pesos del mes con un variable ganado (en % de la variable al 100 %)
   function dineroDe(variablePct) {
@@ -708,14 +709,14 @@ const Lider = (function () {
     const textoMes = (M, cual) => cual === 'actual'
       ? (M.cerrado ? `cierre de ${M.mes} (mes completo)` : `estimado de ${M.mes} al corte del ${M.corte_texto} (día ${M.dia_corte} de ${M.dias_mes})`)
       : `cierre guardado de ${M.mes}: corte del ${M.corte_texto}${M.cerrado ? '' : ` (el último que se guardó; faltan los días ${M.dia_corte + 1} a ${M.dias_mes}, así que sus clientes de fin de mes se estiman con la tendencia de ese corte)`}`;
-    const parteMes = peso => Mq.variable * q * peso / 100;
+    const parteMes = peso => Mq.variable * peso / 100;
     panel.innerHTML = `
-      ${bloque('Montos del pago', `Iguales para todos los brigadistas. Son por quincena y el pago del mes son ${num(q)} quincenas: el fijo no cambia y el variable depende de la calificación EPICA y de las ÉPICAs del mes.`, `
+      ${bloque('Montos del pago', `Iguales para todos los brigadistas. El fijo y el variable son del mes completo; las deducciones son por quincena (${num(q)} al mes). El fijo no cambia y el variable depende de la calificación EPICA y de las ÉPICAs del mes.`, `
         <div class="ld-montos">
-          <div class="ld-monto"><p class="ld-etq">Sueldo fijo</p><p class="ld-valor">${pesos(Mq.fijo)}<small>por quincena</small></p>
-            <p class="ld-tile-sub"><b>${pesos(Mq.fijo * q)}</b> al mes · no cambia</p></div>
-          <div class="ld-monto"><p class="ld-etq">Variable al 100 %</p><p class="ld-valor">${pesos(Mq.variable)}<small>por quincena</small></p>
-            <p class="ld-tile-sub"><b>${pesos(Mq.variable * q)}</b> al mes: ${num(P().peso_calificacion)} % por calificación (${pesos(parteMes(P().peso_calificacion))}) y ${num(P().peso_clientes)} % por ÉPICAs (${pesos(parteMes(P().peso_clientes))}); si se supera la meta, paga más</p></div>
+          <div class="ld-monto"><p class="ld-etq">Sueldo fijo</p><p class="ld-valor">${pesos(Mq.fijo)}<small>al mes</small></p>
+            <p class="ld-tile-sub">No cambia</p></div>
+          <div class="ld-monto"><p class="ld-etq">Variable al 100 %</p><p class="ld-valor">${pesos(Mq.variable)}<small>al mes</small></p>
+            <p class="ld-tile-sub">${num(P().peso_calificacion)} % por calificación (${pesos(parteMes(P().peso_calificacion))}) y ${num(P().peso_clientes)} % por ÉPICAs (${pesos(parteMes(P().peso_clientes))}); si se supera la meta, paga más</p></div>
           <div class="ld-monto"><p class="ld-etq">Deducciones</p><p class="ld-valor">${pesos(Mq.deducciones)}<small>por quincena</small></p>
             <p class="ld-tile-sub"><b>${pesos(Mq.deducciones * q)}</b> al mes (recibo: ${pesos(Mq.deducciones_recibo)}, redondeado)</p>
             <button type="button" class="ld-btn ld-interruptor" id="ldDeducciones" aria-pressed="${restarDeducciones}">Restar deducciones</button></div>
@@ -727,7 +728,7 @@ const Lider = (function () {
         </div>
         <p class="ld-nota" id="ldPagosEstado" role="status" aria-live="polite">${Ant ? `Mes anterior = ${esc(textoMes(Ant, 'anterior'))}.` : 'Aún no hay cierre guardado del mes anterior.'} Los Excel traen lo mismo que esta tabla.</p>
         <div class="tabla-scroll" id="ldPagosTabla"></div>`, 'ld-pagos')}
-      ${bloque('Calculadora de pago', `Mueve la calificación y las ÉPICAs para ver cuánto se gana en el mes. El fijo (${pesos(Mq.fijo * q)} al mes) se queda fijo; la variable (${pesos(Mq.variable * q)} al mes al 100 %) se parte en ${P().peso_calificacion} % por calificación (85 % de calificación = 100 % de pago) y ${P().peso_clientes} % por ÉPICAs, clientes únicos evaluados (${num(P().objetivo_clientes)} = 100 %); si se supera, cada tabla paga extra hasta su tope.`, `
+      ${bloque('Calculadora de pago', `Mueve la calificación y las ÉPICAs para ver cuánto se gana en el mes. El fijo (${pesos(Mq.fijo)} al mes) se queda fijo; la variable (${pesos(Mq.variable)} al mes al 100 %) se parte en ${P().peso_calificacion} % por calificación (85 % de calificación = 100 % de pago) y ${P().peso_clientes} % por ÉPICAs, clientes únicos evaluados (${num(P().objetivo_clientes)} = 100 %); si se supera, cada tabla paga extra hasta su tope.`, `
         <div class="ld-calc">
           <div class="ld-calc-entradas">
             <label class="ld-campo ancho"><span>Llevar a un brigadista (${esc(A.mes)})</span>
@@ -895,7 +896,7 @@ const Lider = (function () {
     const subtitulo = M.cerrado ? `Mes completo (corte del ${M.corte_texto}): ÉPICAs totales del mes.`
       : `Al corte del ${M.corte_texto} (día ${M.dia_corte} de ${M.dias_mes}): ÉPICAs estimadas a fin de mes con la tendencia${cual === 'anterior' ? ' de ese corte, el último que se guardó del mes' : ' del tablero'}.`;
     const notas = [
-      `Total en pesos = fijo ${pesos(mm.fijo)} + variable (${pesos(mm.variable)} al 100 %: ${P().peso_calificacion} % por calificación y ${P().peso_clientes} % por ÉPICAs, cada parte por su % de la tabla de pago). Son ${Mq.quincenas} quincenas de ${pesos(Mq.fijo)} de fijo y ${pesos(Mq.variable)} de variable. ${restarDeducciones ? `Deducciones: ${pesos(mm.deducciones)} al mes (${pesos(Mq.deducciones)} por quincena).` : 'Sin restar deducciones: el neto es el total.'}`,
+      `Total en pesos = fijo ${pesos(mm.fijo)} + variable (${pesos(mm.variable)} al 100 %: ${P().peso_calificacion} % por calificación y ${P().peso_clientes} % por ÉPICAs, cada parte por su % de la tabla de pago); fijo y variable son del mes completo. ${restarDeducciones ? `Deducciones: ${pesos(mm.deducciones)} al mes (${pesos(Mq.deducciones)} por quincena).` : 'Sin restar deducciones: el neto es el total.'}`,
       `ÉPICAs = clientes únicos evaluados (${num(P().objetivo_clientes)} = 100 %). Calificación promedio = promedio EPICA Total ÷ ${P().calificacion_maxima}. Es una estimación: el pago oficial lo calcula nómina. Generado ${D.generado}.`,
     ];
     const tablas = [];
