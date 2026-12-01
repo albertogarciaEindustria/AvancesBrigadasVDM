@@ -603,3 +603,8 @@ body.ck-abierto { overflow: hidden; }
 /* Pestaña Brigadistas (js/ice.js brigadistasPanel): días con menos del mínimo en rojo */
 .tabla-bri td.bri-izq { text-align: left; }
 .tabla-bri td.bri-corto { color: var(--coke-osc); font-weight: 800; }
+/* Brigadistas: listado del polígono elegido y orden de visita en el mapa */
+.bri-sub { margin: 18px 0 6px; font-size: 13px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.ruta-detalle td.negrita { font-weight: 700; }
+.bri-num { background: none; border: 0; }
+.bri-num span { display: inline-block; transform: translate(-50%, -135%); min-width: 20px; padding: 1px 5px; font-size: 11px; font-weight: 800; text-align: center; color: var(--blanco); background: var(--negro); border: 1px solid var(--blanco); box-shadow: 0 1px 3px rgba(0,0,0,.4); font-variant-numeric: tabular-nums; }
