@@ -2518,7 +2518,7 @@ const Ice = (function () {
           <span class="poli-rutas-tit">${esc(V.listaDias)}:</span>
           ${S.dias.map((d, i) => `<button type="button" class="ice-btn sec" data-pdf-dia="${i}">${svgIcono('imprimir')}${esc(d.dia)}${d.hoy ? ' · hoy' : d.dia === M.dia ? ' · mañana' : ''}</button>`).join('')}
         </div>
-        <p class="mapa-ayuda">Para cada farmer y cada día se arma la <b>zona de su recorrido</b>: el polígono que encierra a sus clientes de ese día (frecuencia Farmer) más un margen alrededor. A cada farmer se le buscan <b>${num(K.objetivo)} clientes prioridad 1, 2 y 3 que no tienen frecuencia Farmer</b> y aún no tienen ICE en ${esc(D.mes)} (◆ en el mapa), y el margen <b>se agranda o se achica lo justo para abarcarlos</b>: nunca menos de ${num(K.margen_min)} m ni más de ${num(K.margen_max)} m (si ni así llega a ${num(K.objetivo)}, se queda con los que haya). Se reparten de lo más cercano a lo más lejano, así ningún cliente se repite: va con el primer farmer que lo alcanza y, si queda a la misma distancia de dos zonas, con el que lo tiene más cerca del camino que une a sus clientes en orden; si dentro de su polígono hay más, se queda con los más cercanos a ese camino. Con el botón de canal se buscan solo entre los de ese canal. Cada botón baja un <b>ZIP con una sola carpeta, Farmers</b> (no se separa por jefatura: un farmer abarca varias) y, dentro, la carpeta <b>PDF</b> con <b>un PDF por farmer</b>, la carpeta <b>Tablas_PNG</b> con sus tablas en imagen y <b>Todas_las_tablas.pdf</b> con las hojas de todos los farmers juntas (una hoja por farmer, con sus QR y semanas de prioridad 3). Cada PDF lleva sus clientes prioridad 1, 2 y 3 del día (con su canal, On Premise o Home Market) y, aparte, sus <b>clientes cercanos, aclarando que están cerca de su ruta pero no en ella</b>; la ubicación con QR también los incluye (si no caben todos los QR en la hoja, van al menos los de los cercanos). En los PDF la ÉPICA del mes es solo la hecha por farmers; en esta página se ve la de brigadistas.</p>
+        <p class="mapa-ayuda">Para cada farmer y cada día se arma la <b>zona de su recorrido</b>: el polígono que encierra a sus clientes de ese día (frecuencia Farmer) más un margen alrededor. A cada farmer se le buscan <b>${num(K.objetivo)} clientes prioridad 1, 2 y 3 que no tienen frecuencia Farmer</b>, aún no tienen ICE en ${esc(D.mes)} y <b>ese día no los visita la preventa (su frecuencia) ni un brigadista (su listado del día)</b> (◆ en el mapa), y el margen <b>se agranda o se achica lo justo para abarcarlos</b>: nunca menos de ${num(K.margen_min)} m ni más de ${num(K.margen_max)} m (si ni así llega a ${num(K.objetivo)}, se queda con los que haya). Se reparten de lo más cercano a lo más lejano <b>de su recorrido</b> (el camino que une a sus clientes en orden), así ningún cliente se repite: cada uno va con el farmer que pasa más cerca de él. Con el botón de canal se buscan solo entre los de ese canal. Cada botón baja un <b>ZIP con una sola carpeta, Farmers</b> (no se separa por jefatura: un farmer abarca varias) y, dentro, la carpeta <b>PDF</b> con <b>un PDF por farmer</b>, la carpeta <b>Tablas_PNG</b> con sus tablas en imagen y <b>Todas_las_tablas.pdf</b> con las hojas de todos los farmers juntas (una hoja por farmer, con sus QR y semanas de prioridad 3). Cada PDF lleva sus clientes prioridad 1, 2 y 3 del día (con su canal, On Premise o Home Market) y, aparte, sus <b>clientes cercanos, aclarando que están cerca de su ruta pero no en ella</b>; la ubicación con QR también los incluye (si no caben todos los QR en la hoja, van al menos los de los cercanos). En los PDF la ÉPICA del mes es solo la hecha por farmers; en esta página se ve la de brigadistas.</p>
         ${tiposCliente(false)}
         <div class="mapa-controles">
           <div class="segmento dias" role="group" aria-label="Día en el mapa">
@@ -2679,7 +2679,7 @@ const Ice = (function () {
         <h4 class="cercanos-tit">Clientes cercanos a su ruta (no están en ella)</h4>
         <div class="tabla-scroll"><table class="ice-tabla">
           <thead><tr><th class="izq">#</th><th class="izq">Tipo</th><th class="izq">SAP</th><th class="izq">Cliente</th><th class="izq">Dirección</th><th>A su recorrido</th><th>Último ICE</th><th class="izq">Le faltó</th><th class="izq">ÉPICA del mes</th></tr></thead>
-          <tbody>${r.cercanos.length ? r.cercanos.map((p, j) => filaCercano(p, j + 1)).join('') : `<tr><td class="izq muted" colspan="9">No hay clientes${canalVista(V) != null ? ` ${esc(nombreCanalCorto(canalVista(V)))}` : ''} prioridad 1, 2 o 3 sin frecuencia Farmer cerca de su recorrido (ni a ${num(D.farmers_zonas_criterio.margen_max)} m).</td></tr>`}</tbody>
+          <tbody>${r.cercanos.length ? r.cercanos.map((p, j) => filaCercano(p, j + 1)).join('') : `<tr><td class="izq muted" colspan="9">No hay clientes${canalVista(V) != null ? ` ${esc(nombreCanalCorto(canalVista(V)))}` : ''} prioridad 1, 2 o 3 sin frecuencia Farmer y libres de preventa y brigadistas ese día cerca de su recorrido (ni a ${num(D.farmers_zonas_criterio.margen_max)} m).</td></tr>`}</tbody>
         </table></div>`;
     }
 
@@ -2968,7 +2968,7 @@ const Ice = (function () {
   // propia tabla debajo de la de la ruta, con cortes de hoja como la principal
   function notaCercanos(V, R, h) {
     const canal = canalVista(V) != null ? ` ${nombreCanalCorto(canalVista(V))}` : '';
-    return `Clientes${canal} prioridad 1, 2 y 3 sin frecuencia Farmer y sin ICE en ${D.mes} alrededor de tu recorrido del ${R.dia.toLowerCase()}: ` +
+    return `Clientes${canal} prioridad 1, 2 y 3 sin frecuencia Farmer, sin ICE en ${D.mes} y que el ${R.dia.toLowerCase()} no visitan la preventa ni los brigadistas, los más cercanos a tu recorrido: ` +
       `tu zona (tus clientes del día más ${num(h.margen)} m) se agranda o se achica hasta abarcar ${num(D.farmers_zonas_criterio.objetivo)}. No están en tu ruta: son los más cercanos a ella. A tu ruta: distancia al camino que une a tus clientes en orden.`;
   }
   // png: ancho de la columna en la tabla PNG (js/tablas-png.js), en píxeles a escala 1
@@ -3254,12 +3254,19 @@ const Ice = (function () {
     ].filter(Boolean);
     // Día inicial: hoy si es de lunes a sábado; si no, el lunes
     const hoyI = B.dias.indexOf(diaSemana(D.hoy));
+    const diasAvance = B.avance ? diasAvanceBri() : [];
     panel.innerHTML = `
       <div class="mapa-barra">
         <div class="ice-descargas" style="margin-top:0">
           <button type="button" class="ice-btn rojo" id="btnBrigadistas">${svgIcono('descarga')}Descargar listados PDF</button>
           <span>Un ZIP con los listados del <b>día elegido</b> abajo (al abrir, el de hoy): <b>un PDF por ruta</b> (RUTAICE1001, RUTAICE1002…, una zona cada una) con sus clientes de ese día en orden de visita, primero sus <b>clientes ICE</b> (P1 y P2 y los P3 de esa semana) y aparte los <b>clientes de ÉPICA que no son ICE</b>, cada uno con su <b>ÉPICA de brigadistas</b> del mes (calificación y fecha en verde, o en rojo si tuvo NoGeo o foto de foto) y las columnas <b>NG</b> y <b>FDF</b> con ⚠️ cuando hubo esa incidencia.</span>
           <p class="mapa-ayuda descarga-estado" id="btnBrigadistasEstado" role="status" aria-live="polite"></p>
+        </div>
+        <div class="ice-descargas" style="margin-top:0">
+          <button type="button" class="ice-btn rojo" id="btnAvanceBri"${diasAvance.length ? '' : ' disabled'}>${svgIcono('descarga')}Avance Zip</button>
+          ${diasAvance.length ? `<label class="ice-check">Día <select id="briAvanceDia">${diasAvance.map(f => `<option value="${f}">${esc(diaSemana(f))} ${esc(fechaCorta(f))}</option>`).join('')}</select></label>` : ''}
+          <span>${diasAvance.length ? `Un ZIP con la tabla del <b>avance del día</b> en <b>PNG y PDF</b>: por brigadista, cuántas ÉPICAs hizo <b>en su RUTAICE</b> (a clientes del listado de su ruta ese día; su RUTAICE es la zona donde hizo más) y cuántas <b>fuera</b>, con la <b>calificación promedio</b> de cada grupo.` : `Aún no hay ÉPICAs de brigadistas en ${esc(D.mes)}: el avance sale cuando las haya.`}</span>
+          <p class="mapa-ayuda descarga-estado" id="btnAvanceBriEstado" role="status" aria-live="polite"></p>
         </div>
         <div class="mapa-controles">
           <div class="segmento dias" role="group" aria-label="Semana del mes">
@@ -3300,6 +3307,22 @@ const Ice = (function () {
         } catch (e) {
           console.error(e);
           estado.textContent = 'No se pudieron generar los PDF.';
+        } finally {
+          boton.disabled = false;
+        }
+      }, 30);
+    });
+    if ($('briAvanceDia')) $('btnAvanceBri').addEventListener('click', () => {
+      const boton = $('btnAvanceBri'), estado = $('btnAvanceBriEstado');
+      boton.disabled = true;
+      estado.textContent = 'Armando el avance...';
+      setTimeout(async () => {
+        try {
+          const X = await zipAvanceBri($('briAvanceDia').value);
+          estado.textContent = `ZIP listo: avance del ${tituloAvanceBri(X).toLowerCase()} (PNG y PDF): ${num(X.total.en)} ÉPICAs en su RUTAICE y ${num(X.total.fuera)} fuera.`;
+        } catch (e) {
+          console.error(e);
+          estado.textContent = 'No se pudo armar el avance.';
         } finally {
           boton.disabled = false;
         }
@@ -3456,6 +3479,107 @@ const Ice = (function () {
     }));
     pintar();
     return { pintar, dia: () => dia };
+  }
+
+  // ── Avance del día de los brigadistas (botón «Avance Zip») ───────────
+  // D.brigadistas.avance = {usuarios: [[clave, nombre]], epicas: [[clave, 'AAAA-MM-DD HH:MM', sap,
+  // calificación, RUTAICE de la zona de su cliente]]} (ÉPICAs del mes hechas por brigadistas de la
+  // unidad). La RUTAICE de cada brigadista ese día es la zona donde hizo más ÉPICAs; «en su RUTAICE»
+  // = a clientes del listado de esa ruta ese día (semana del mes y día) y «fuera» = las demás.
+  const diasAvanceBri = () => [...new Set(((D.brigadistas.avance || {}).epicas || []).map(e => e[1].slice(0, 10)))].sort().reverse();
+  const promedioBri = xs => { const v = xs.map(e => e[3]).filter(x => x != null && x > 0); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+
+  function avanceBri(fecha) {
+    const B = D.brigadistas, A = B.avance, f = partes(fecha);
+    const d = (new Date(f.a, f.m - 1, f.d).getDay() + 6) % 7, s = semanaDe(f.d);
+    // Plan de ese día (los domingos no hay; las ÉPICAs son del mes del plan)
+    const W = d < 6 && f.m === D.mes_num ? B.semanas[Math.min(B.semanas.length, s) - 1] : null;
+    const listado = ruta => { const r = W && W.rutas.find(x => x.nombre === ruta); return new Set(r ? r.dias[d].map(c => c[0]) : []); };
+    const delDia = A.epicas.filter(e => e[1].slice(0, 10) === fecha);
+    const filas = A.usuarios.map(([clave, nombre]) => {
+      const ses = delDia.filter(e => e[0] === clave), cuenta = {};
+      for (const e of ses) if (e[4]) cuenta[e[4]] = (cuenta[e[4]] || 0) + 1;
+      const ruta = Object.keys(cuenta).sort((a, b) => cuenta[b] - cuenta[a] || a.localeCompare(b))[0] || null;
+      const lis = ruta ? listado(ruta) : new Set(), en = ses.filter(e => lis.has(e[2])), fuera = ses.filter(e => !lis.has(e[2]));
+      return { clave, nombre, ruta, listado: lis.size, en: en.length, promEn: promedioBri(en), fuera: fuera.length, promFuera: promedioBri(fuera), eEn: en, eFuera: fuera };
+    });
+    const total = { en: filas.reduce((a, x) => a + x.en, 0), fuera: filas.reduce((a, x) => a + x.fuera, 0),
+                    listado: filas.reduce((a, x) => a + x.listado, 0),
+                    promEn: promedioBri(filas.flatMap(x => x.eEn)), promFuera: promedioBri(filas.flatMap(x => x.eFuera)) };
+    return { fecha, dia: d < 6 ? B.dias[d] : 'Domingo', semana: s, conPlan: !!W, filas, total };
+  }
+
+  const tituloAvanceBri = X => `${X.dia} ${partes(X.fecha).d} de ${MESES[partes(X.fecha).m - 1]} de ${partes(X.fecha).a}`;
+  const notasAvanceBri = X => [
+    `RUTAICE: la zona donde el brigadista hizo más ÉPICAs ese día. En su RUTAICE: ÉPICAs a clientes del listado de esa ruta ese día (${X.conPlan ? `semana ${X.semana} del mes, ${X.dia.toLowerCase()}` : 'ese día no hay listado'}), de cuántos trae el listado; Fuera: ÉPICAs a clientes que no están en ese listado.`,
+    'Promedios: calificación promedio de esas ÉPICAs (las de 0 no cuentan). Solo cuentan las ÉPICAs hechas por brigadistas.'];
+
+  async function pngAvanceBri(X) {
+    const P = IcePreventa.png;
+    await P.fuentes();
+    const columnas = [{ titulo: 'Brigadista', ancho: 300, alinear: 'left' }, { titulo: 'RUTAICE', ancho: 150 },
+                      { titulo: 'ÉPICAs en\nsu RUTAICE', ancho: 160 }, { titulo: 'Promedio en\nsu RUTAICE', ancho: 150 },
+                      { titulo: 'ÉPICAs\nfuera', ancho: 130 }, { titulo: 'Promedio\nfuera', ancho: 130 }];
+    const fila = (x, total) => ({ total: !!total, celdas: [
+      total ? { t: 'Total', peso: 800 } : { t: x.clave, sub: x.nombre },
+      { t: total ? '' : x.ruta || '—', color: x.ruta || total ? NEGRO : GRIS_OSC },
+      { t: num(x.en), sub: x.listado ? `de ${num(x.listado)} del listado` : null },
+      { t: dec1(x.promEn) }, { t: num(x.fuera) }, { t: dec1(x.promFuera) }] });
+    const filas = X.filas.map(x => fila(x)).concat([fila(X.total, true)]);
+    const ancho = columnas.reduce((a, c) => a + c.ancho, 0) + 2 * P.MARGEN;
+    const renglones = notasAvanceBri(X).flatMap(n => P.renglonesImg(n, ancho - 2 * P.MARGEN, 11.5));
+    const alto = P.CAB + 40 + 66 + 50 + filas.length * P.FILA + 30 + renglones.length * 18 + P.PIE + 10;
+    const L = P.lienzo(ancho, alto);
+    P.marco(L, 'Avance brigadistas', `ÉPICAs del ${tituloAvanceBri(X).toLowerCase()}`, `Unidad ${D.unidad} · rutas RUTAICE de brigadistas`);
+    let y = P.seccionImg(L, P.CAB + 40, `ÉPICAs del ${tituloAvanceBri(X).toLowerCase()}`,
+      `${plural(X.filas.length, 'brigadista')} · ${num(X.total.en)} en su RUTAICE y ${num(X.total.fuera)} fuera`);
+    y = P.tablaImg(L, P.MARGEN, y, columnas, filas);
+    renglones.forEach((n, k) => P.texto(L.g, P.MARGEN, y + 30 + k * 18, n, { tam: 11.5, color: GRIS_OSC }));
+    return P.aPng(L.c);
+  }
+
+  function pdfAvanceBri(X) {
+    const doc = new PDF.Documento({ titulo: `Avance brigadistas · ${D.unidad} · ${X.fecha}` }), ancho = doc.W - 2 * PDF_M;
+    const ctx = { doc, y: 0 };
+    const hoja = () => {
+      doc.pagina();
+      doc.rect(0, 0, doc.W, 8, { relleno: ROJO });
+      doc.texto(PDF_M, 25, `REPORTE ICE · UNIDAD ${D.unidad.toUpperCase()} · BRIGADISTAS · AVANCE DEL DÍA`, { tam: 7.5, negrita: true, color: GRIS_OSC, max: ancho - 200 });
+      doc.texto(doc.W - PDF_M, 25, `Generado ${D.generado}`, { tam: 8, color: NEGRO, alinear: 'der' });
+      doc.texto(PDF_M, 50, 'AVANCE BRIGADISTAS', { tam: 20, negrita: true, color: ROJO });
+      doc.texto(doc.W - PDF_M, 50, tituloAvanceBri(X).toUpperCase(), { tam: 11, negrita: true, color: NEGRO, alinear: 'der' });
+      ctx.y = 62;
+    };
+    doc.pie((n, total) => {
+      doc.linea(PDF_M, doc.H - 30, doc.W - PDF_M, doc.H - 30, { color: GRIS, grosor: 0.5 });
+      doc.texto(PDF_M, doc.H - 19, `BRIGADAS VDM · BRIGADISTAS · UNIDAD ${D.unidad.toUpperCase()} · AVANCE DEL ${X.fecha}`, { tam: 6.5, color: GRIS_OSC });
+      doc.texto(doc.W - PDF_M, doc.H - 19, `Página ${n} de ${total}`, { tam: 6.5, color: GRIS_OSC, alinear: 'der' });
+    });
+    hoja();
+    for (const linea of PDF.renglones(`${plural(X.filas.length, 'brigadista')} · ${num(X.total.en)} ÉPICAs en su RUTAICE y ${num(X.total.fuera)} fuera.`, ancho, 9)) {
+      ctx.y += 12; doc.texto(PDF_M, ctx.y, linea, { tam: 9, color: NEGRO });
+    }
+    ctx.y += 10;
+    // Los anchos suman el ancho útil de la hoja (612 - 2 · PDF_M)
+    const columnas = [{ titulo: 'Brigadista', ancho: 178 }, { titulo: 'RUTAICE', ancho: 74 }, { titulo: 'En su RUTAICE', ancho: 70, alinear: 'der' },
+                      { titulo: 'Del listado', ancho: 58, alinear: 'der' }, { titulo: 'Prom. en ruta', ancho: 58, alinear: 'der' },
+                      { titulo: 'Fuera', ancho: 52, alinear: 'der' }, { titulo: 'Prom. fuera', ancho: 58, alinear: 'der' }];
+    const filas = X.filas.map(x => [`${x.clave} · ${x.nombre}`, x.ruta || '—', num(x.en), x.listado ? num(x.listado) : '—', dec1(x.promEn), num(x.fuera), dec1(x.promFuera)])
+      .concat([[{ texto: 'Total', negrita: true }, '', { texto: num(X.total.en), negrita: true }, { texto: num(X.total.listado), negrita: true },
+                { texto: dec1(X.total.promEn), negrita: true }, { texto: num(X.total.fuera), negrita: true }, { texto: dec1(X.total.promFuera), negrita: true }]]);
+    tablaPdf(ctx, columnas, filas, hoja);
+    ctx.y += 8;
+    for (const n of notasAvanceBri(X)) for (const linea of PDF.renglones(n, ancho, 7)) { ctx.y += 9; doc.texto(PDF_M, ctx.y, linea, { tam: 7, color: GRIS_OSC }); }
+    return doc;
+  }
+
+  // ZIP con la tabla del avance del día en PNG y en PDF
+  async function zipAvanceBri(fecha) {
+    const X = avanceBri(fecha), raiz = limpioArchivo(`Avance_Brigadistas_${D.unidad}_${fecha}`);
+    const entradas = [{ nombre: `${raiz}/${raiz}.png`, datos: await pngAvanceBri(X), guardar: true },
+                      { nombre: `${raiz}/${raiz}.pdf`, datos: new Uint8Array(await pdfAvanceBri(X).blob().arrayBuffer()) }];
+    Archivos.descargar(await Archivos.zip(entradas), `${raiz}.zip`);
+    return X;
   }
 
   // Encabezado de una hoja del día d de la ruta r: franja, polígono y jefatura, el día y qué son

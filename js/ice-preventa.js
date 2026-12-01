@@ -465,5 +465,8 @@ const IcePreventa = (function () {
     }
   }
 
-  return { panel, imagenes };
+  // Dibujo de tablas en PNG con este mismo estilo, para otras pestañas (Avance de brigadistas en js/ice.js)
+  const png = { lienzo, marco, seccionImg, tablaImg, texto, renglonesImg, aPng, CAB, PIE, MARGEN, FILA,
+                fuentes: () => Promise.all([800, 700, 600, 500].map(p => document.fonts.load(`${p} 16px Montserrat`))).catch(() => null) };
+  return { panel, imagenes, png };
 })();
