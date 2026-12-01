@@ -166,6 +166,14 @@ const PDF = (function () {
       return a * 0.5;
     }
 
+    /** Triángulo de advertencia (como ⚠️, que las fuentes estándar de PDF no traen) de `lado`
+     *  puntos, centrado en x y con la base en y: amarillo con borde oscuro y «!». */
+    aviso(x, y, lado = 9) {
+      const h = lado * 0.87, p = (dx, dy) => `${f(x + dx)} ${f(this.H - (y + dy))}`;
+      this.ops.push(`${rgb('#FFC400')} rg ${rgb('#5C4300')} RG ${f(lado * 0.08)} w 1 j ${p(0, -h)} m ${p(lado / 2, 0)} l ${p(-lado / 2, 0)} l h B`);
+      this.texto(x, y - lado * 0.12, '!', { tam: lado * 0.78, negrita: true, color: '#000000', alinear: 'centro' });
+    }
+
     /** fn(número de página, total) se llama en cada página al cerrar el documento. */
     pie(fn) { this._pie = fn; }
 

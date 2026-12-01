@@ -22,7 +22,8 @@
  *   tabla:   {titulo, sub, columnas: [{titulo, ancho, alinear}], filas, vacio}
  *   qr:      {tipo: 'qr', titulo, sub, tarjetas: [{tipo, cercano, nombre, sap, qr: {n, filas: ['0101…']} | null}]}
  *   semanas: {tipo: 'semanas', titulo, sub, filas: [{sap, nombre, semana, negrita, gris}]} (dos bloques)
- * Celda: texto o número, {texto, negrita, color, fondo} o {tipo} (insignia P1, P2...). */
+ * Celda: texto o número, {texto, negrita, color, fondo}, {tipo} (insignia P1, P2...) o {aviso: true}
+ * (triángulo de advertencia, como ⚠️: NG y FDF de las ÉPICAs). */
 const TablasPng = (function () {
   'use strict';
   const FUENTE = '"Montserrat", "Helvetica Neue", Arial, sans-serif';
@@ -124,6 +125,23 @@ const TablasPng = (function () {
     return { ancho, alto: Math.ceil(alto), secciones, leyenda, notas };
   }
 
+  // Triángulo de advertencia (⚠️ dibujado: las fuentes de los workers no traen emojis) centrado en (x, y)
+  function aviso(g, x, y, lado = 17) {
+    const h = lado * 0.87;
+    g.beginPath();
+    g.moveTo(x, y - h / 2);
+    g.lineTo(x + lado / 2, y + h / 2);
+    g.lineTo(x - lado / 2, y + h / 2);
+    g.closePath();
+    g.lineJoin = 'round';
+    g.fillStyle = '#FFC400';
+    g.fill();
+    g.lineWidth = 1.4;
+    g.strokeStyle = '#5C4300';
+    g.stroke();
+    texto(g, x, y + h / 2 - 2.5, '!', { tam: 12, peso: 800, alinear: 'center' });
+  }
+
   function tabla(g, x0, y, columnas, filas, tipos) {
     const ancho = columnas.reduce((a, c) => a + c.ancho, 0);
     let x = x0;
@@ -142,6 +160,7 @@ const TablasPng = (function () {
       columnas.forEach((c, j) => {
         const v = f[j], der = c.alinear === 'der';
         if (v && v.tipo != null) insignia(g, xx + 10, yy + 20, v.tipo, tipos);
+        else if (v && v.aviso) aviso(g, xx + c.ancho / 2, yy + FILA / 2);
         else {
           const t = v && typeof v === 'object' ? v : { texto: v };
           if (t.fondo) { g.fillStyle = t.fondo; g.fillRect(xx, yy, c.ancho, FILA); }

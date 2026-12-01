@@ -2762,7 +2762,8 @@ const Ice = (function () {
     }
     return y + 8;
   }
-  const notaColumnas = V => `Más le quitó: la submétrica que más puntos le quitó en su última evaluación ICE. ${V.colEpica}: la ÉPICA de ${D.mes} hecha por ${V.quien}${epicaAl() ? ` (datos al ${fechaLarga(epicaAl())})` : ''}, con calificación y fecha, o Pendiente.`;
+  const notaColumnas = V => `Más le quitó: la submétrica que más puntos le quitó en su última evaluación ICE. ${V.colEpica}: la ÉPICA de ${D.mes} hecha por ${V.quien}${epicaAl() ? ` (datos al ${fechaLarga(epicaAl())})` : ''}, con calificación y fecha (en verde si no tuvo incidencias y en rojo si tuvo alguna), o Pendiente. ${notaNgFdf()}`;
+  const notaNgFdf = () => `NG y FDF: el triángulo de advertencia marca que esa ÉPICA tuvo NoGeo (se levantó a más de ${num(D.no_geo_metros || 30)} m del cliente) o posible foto de foto.`;
 
   // Tabla con cortes de hoja: hojaNueva() abre la siguiente y se repiten los encabezados.
   // alto: alto de cada renglón (PDF_FILA si no se da; el ranking Top / Bottom lo baja para que
@@ -2789,6 +2790,7 @@ const Ice = (function () {
       columnas.forEach((c, j) => {
         const v = f[j];
         if (v && v.tipo != null) insigniaPdf(doc, x + 4, ctx.y + base, v.tipo);
+        else if (v && v.aviso) doc.aviso(x + c.ancho / 2, ctx.y + alto - 3.5, Math.min(10, alto - 5));
         else {
           const t = v && typeof v === 'object' ? v : { texto: v };
           if (t.fondo) doc.rect(x, ctx.y, c.ancho, alto, { relleno: t.fondo });
@@ -2920,11 +2922,18 @@ const Ice = (function () {
   // los de Preventa y farmers en los de Farmers (en pantalla, la de brigadistas)
   const epicaAl = () => D.epica_base_corte || D.epica_corte;
 
-  function epicaPdf(V, sap) {
-    const e = V.epica()[sap];
-    if (!e) return { texto: 'Pendiente', negrita: true, color: ROJO };
-    return { texto: `${dec1(e[1])} · ${ddmm(e[0])}${e[2] ? ' · NoGeo' : ''}${e[3] ? ' · FdF' : ''}`, negrita: !!(e[2] || e[3]), color: e[2] || e[3] ? ROJO : NEGRO };
+  // ÉPICA del mes en los listados (e = [fecha, calificación, NoGeo, foto de foto, ...]): calificación
+  // y fecha en verde si no tuvo incidencias y en rojo si tuvo NoGeo o foto de foto (que van aparte,
+  // en las columnas NG y FDF con el triángulo de advertencia); sin ÉPICA, Pendiente
+  const VERDE_EPICA = '#1B7A33', ROJO_EPICA = '#C40000';
+  function celdaEpica(e) {
+    if (!e) return { texto: 'Pendiente', negrita: true, color: GRIS_OSC };
+    return { texto: `${dec1(e[1])} · ${ddmm(e[0])}`, negrita: true, color: e[2] || e[3] ? ROJO_EPICA : VERDE_EPICA };
   }
+  const celdaNg = e => e && e[2] ? { aviso: true } : '';
+  const celdaFdf = e => e && e[3] ? { aviso: true } : '';
+  // Las tres columnas de la ÉPICA de una fila (vacías si no va ÉPICA)
+  const columnasEpica = (V, sap) => { const e = V.epica()[sap]; return [celdaEpica(e), celdaNg(e), celdaFdf(e)]; };
 
   // Día de la semana (índice en rutas_semana.dias o farmers_semana.dias) con la forma de
   // D.rutas.hoy: sus clientes P1, P2 y P3
@@ -2965,14 +2974,15 @@ const Ice = (function () {
   // png: ancho de la columna en la tabla PNG (js/tablas-png.js), en píxeles a escala 1
   const columnasCercanos = V => [
     { titulo: '#', ancho: 20, png: 40 }, { titulo: 'Tipo', ancho: 28, png: 60 }, { titulo: 'SAP', ancho: 52, png: 108 },
-    { titulo: 'Cliente', ancho: 92, png: 196 }, { titulo: 'Canal', ancho: 58, png: 112 }, { titulo: 'Dirección', ancho: 74, png: 160 },
+    { titulo: 'Cliente', ancho: 84, png: 196 }, { titulo: 'Canal', ancho: 52, png: 112 }, { titulo: 'Dirección', ancho: 62, png: 160 },
     { titulo: 'A tu ruta', ancho: 42, alinear: 'der', png: 84 }, { titulo: 'Últ. ICE', ancho: 34, alinear: 'der', png: 78 },
-    { titulo: 'Más le quitó', ancho: 70, png: 148 }, { titulo: V.colEpica, ancho: 78, png: 168 }];
+    { titulo: 'Más le quitó', ancho: 60, png: 148 }, { titulo: V.colEpica, ancho: 68, png: 168 },
+    { titulo: 'NG', ancho: 22, png: 56 }, { titulo: 'FDF', ancho: 24, png: 60 }];
   function filasCercanos(V, cerc) {
     return cerc.map((p, k) => {
       const c = porSapCliente[p[2]], u = c && c[17];
       return [`C${k + 1}`, { tipo: p[4] }, p[2], p[3], canalPdf(p[2]), c ? c[13] : '', `${num(p[5])} m`, c && c[11] != null ? dec1(c[11]) : '',
-              u ? { texto: cortoPeor(u), negrita: u[4] != null } : '', epicaPdf(V, p[2])];
+              u ? { texto: cortoPeor(u), negrita: u[4] != null } : '', ...columnasEpica(V, p[2])];
     });
   }
 
@@ -3016,9 +3026,9 @@ const Ice = (function () {
     let conQr = 0, conP3 = 0, cercanos = 0, hojas = 0;
     // png: ancho de la columna en la tabla PNG (js/tablas-png.js), en píxeles a escala 1
     const columnas = [{ titulo: '#', ancho: 18, png: 36 }, { titulo: 'Tipo', ancho: 28, png: 60 }, { titulo: 'SAP', ancho: 52, png: 108 },
-                      { titulo: 'Cliente', ancho: 112, png: 232 }, { titulo: 'Canal', ancho: 58, png: 112 }, { titulo: 'Dirección', ancho: 96, png: 212 },
-                      { titulo: 'Últ. ICE', ancho: 36, alinear: 'der', png: 78 }, { titulo: 'Más le quitó', ancho: 70, png: 148 },
-                      { titulo: V.colEpica, ancho: 78, png: 168 }];
+                      { titulo: 'Cliente', ancho: 100, png: 232 }, { titulo: 'Canal', ancho: 50, png: 112 }, { titulo: 'Dirección', ancho: 82, png: 212 },
+                      { titulo: 'Últ. ICE', ancho: 36, alinear: 'der', png: 78 }, { titulo: 'Más le quitó', ancho: 66, png: 148 },
+                      { titulo: V.colEpica, ancho: 70, png: 168 }, { titulo: 'NG', ancho: 22, png: 56 }, { titulo: 'FDF', ancho: 24, png: 60 }];
     if (!rutasPdf.length) return { rutas: 0, hojas: 0, carpetas: 0, conQr, conP3, cercanos };
     const raiz = limpioArchivo(archivo), carpetas = new Map();
     for (const x of rutasPdf) {
@@ -3029,7 +3039,7 @@ const Ice = (function () {
       const filas = puntos.map((p, k) => {
         const c = porSapCliente[p[2]], u = c && c[17];
         return [k + 1, { tipo: p[4] }, p[2], p[3], canalPdf(p[2]), c ? c[13] : '', p[4] && c && c[11] != null ? dec1(c[11]) : '',
-                u ? { texto: cortoPeor(u), negrita: u[4] != null } : '', p[4] ? epicaPdf(V, p[2]) : ''];
+                u ? { texto: cortoPeor(u), negrita: u[4] != null } : '', ...(p[4] ? columnasEpica(V, p[2]) : ['', '', ''])];
       });
       const h = { codigo: r.codigo, jefatura: jefDe(x), margen: r.margen,
                   resumen: `Por evaluar: ${plural(ice.length, `cliente ICE${canal}`, `clientes ICE${canal}`)} (P1 ${t[1] || 0} · P2 ${t[2] || 0} · P3 ${t[3] || 0})` +
@@ -3188,11 +3198,15 @@ const Ice = (function () {
   const metrosTexto = m => m >= 1000 ? `${num(m / 1000, 1)} km` : `${num(m)} m`;
   const losDias = d => `los ${d.toLowerCase()}${/s$/.test(d) ? '' : 's'}`;          // los lunes, los sábados
   const jefaturasBri = r => r.jefaturas.length ? `${r.jefaturas.length > 1 ? 'Jefaturas' : 'Jefatura'} ${r.jefaturas.join(', ')}` : 'Sin jefatura';
-  const esIceBri = c => !c[6];
+  // ICE: los de su zona (origen 0) y los P1/P2 repetidos de otro día (origen 3); los demás son de ÉPICA
+  const esIceBri = c => c[6] === 0 || c[6] === 3;
+  const repiteBri = c => c[6] === 3;
+  // «visita de siempre» de un repetido: «jueves, RUTAICE1002»
+  const visitaBri = c => c[11] ? `${D.brigadistas.dias[c[11][1]].toLowerCase()}, ${c[11][0]}` : '';
   const tipoBri = c => c[8] || (porSapCliente[c[0]] ? porSapCliente[c[0]][4] : 0);   // P1, P2 o P3 del mes
   const direccionBri = c => c[9] || (porSapCliente[c[0]] || [])[13] || '';
   // «(sin ÉPICA)» va antes del nombre para que no se corte en el PDF
-  const nombreBri = c => `${c[10] ? '(sin ÉPICA) ' : ''}${c[1] || 'Cliente sin nombre'}`;
+  const nombreBri = c => `${repiteBri(c) ? '(repite) ' : ''}${c[10] ? '(sin ÉPICA) ' : ''}${c[1] || 'Cliente sin nombre'}`;
   const ubicacionBri = c => c[6] === 2 ? `Fuera de la zona · ${metrosTexto(c[7])}` : 'En la zona';
   const largoBri = dia => dia.reduce((s, c, i) => i ? s + L.latLng(dia[i - 1][2], dia[i - 1][3]).distanceTo([c[2], c[3]]) : 0, 0);
   // Último ICE: el del mes (en negritas con el mes) si ya se evaluó; si no, el último del universo
@@ -3202,6 +3216,21 @@ const Ice = (function () {
     return cl && cl[11] != null ? { texto: dec1(cl[11]) } : { texto: '—' };
   }
   const peorBri = c => { const cl = porSapCliente[c[0]], u = cl && cl[17]; return u ? { texto: cortoPeor(u), negrita: u[4] != null } : { texto: '' }; };
+  // ÉPICA del mes hecha por brigadistas (la de preventa y farmers no cuenta): [fecha, calificación, NoGeo, foto de foto]
+  const epicaBri = c => (D.brigadistas.epica || {})[c[0]];
+  // Días del mes del día d (0 = lunes) de la semana s del mes: «1 de diciembre», «22 y 29 de diciembre»
+  function fechasBri(s, d) {
+    const ini = [0, 1, 8, 15, 22][s], fin = s < 4 ? ini + 6 : D.dias_mes, dias = [];
+    for (let n = ini; n <= fin; n++) if (new Date(D.anio, D.mes_num - 1, n).getDay() === d + 1) dias.push(n);
+    return dias;
+  }
+  const textoFechasBri = (s, d) => { const f = fechasBri(s, d); return f.length ? `${f.join(' y ')} de ${D.mes}` : ''; };
+  // Celdas de la ÉPICA de brigadistas en la pantalla: calificación y fecha en verde (sin incidencias) o
+  // rojo (con NoGeo o foto de foto, marcados con ⚠️ en NG y FDF); sin ÉPICA, Pendiente
+  function celdasEpicaHtml(e) {
+    const ep = e ? `<td class="izq bri-epica ${e[2] || e[3] ? 'mal' : 'bien'}">${esc(`${dec1(e[1])} · ${ddmm(e[0])}`)}</td>` : '<td class="izq bri-epica pend">Pendiente</td>';
+    return `${ep}<td class="centro" title="${e && e[2] ? 'NoGeo' : ''}">${e && e[2] ? '⚠️' : ''}</td><td class="centro" title="${e && e[3] ? 'Posible foto de foto' : ''}">${e && e[3] ? '⚠️' : ''}</td>`;
+  }
 
   function brigadistasPanel() {
     const panel = $('p-brigadistas');
@@ -3229,7 +3258,7 @@ const Ice = (function () {
       <div class="mapa-barra">
         <div class="ice-descargas" style="margin-top:0">
           <button type="button" class="ice-btn rojo" id="btnBrigadistas">${svgIcono('descarga')}Descargar listados PDF</button>
-          <span>Un ZIP con el plan de la <b>semana elegida</b>: <b>un PDF por ruta</b> (RUTAICE1001, RUTAICE1002…, una zona cada una) y en cada uno <b>una hoja por día, de lunes a sábado</b>, con el listado en orden de visita: primero sus <b>clientes ICE</b> (P1 y P2 y los P3 de esa semana) y aparte los <b>clientes de ÉPICA que no son ICE</b>.</span>
+          <span>Un ZIP con los listados del <b>día elegido</b> abajo (al abrir, el de hoy): <b>un PDF por ruta</b> (RUTAICE1001, RUTAICE1002…, una zona cada una) con sus clientes de ese día en orden de visita, primero sus <b>clientes ICE</b> (P1 y P2 y los P3 de esa semana) y aparte los <b>clientes de ÉPICA que no son ICE</b>, cada uno con su <b>ÉPICA de brigadistas</b> del mes (calificación y fecha en verde, o en rojo si tuvo NoGeo o foto de foto) y las columnas <b>NG</b> y <b>FDF</b> con ⚠️ cuando hubo esa incidencia.</span>
           <p class="mapa-ayuda descarga-estado" id="btnBrigadistasEstado" role="status" aria-live="polite"></p>
         </div>
         <div class="mapa-controles">
@@ -3266,8 +3295,8 @@ const Ice = (function () {
       estado.textContent = 'Generando los PDF y el ZIP...';
       setTimeout(async () => {
         try {
-          const h = await zipBrigadistas();
-          estado.textContent = `ZIP listo: ${plural(h.pdfs, 'PDF', 'PDF')}, uno por ruta, con una hoja por día (${plural(h.hojas, 'hoja')} en total${h.hojas > 6 * h.pdfs ? '; los días que no caben siguen en otra hoja' : ''}).`;
+          const h = await zipBrigadistas(vistaBri.dia());
+          estado.textContent = `ZIP listo: ${plural(h.pdfs, 'PDF', 'PDF')}, uno por ruta, con sus clientes del ${h.dia} (${plural(h.hojas, 'hoja')}${h.hojas > h.pdfs ? '; las rutas que no caben en una siguen en otra' : ''}).`;
         } catch (e) {
           console.error(e);
           estado.textContent = 'No se pudieron generar los PDF.';
@@ -3296,11 +3325,13 @@ const Ice = (function () {
     const suma = f => W.rutas.reduce((s, r) => s + f(r), 0);
     $('briTabla').innerHTML = `<h4 class="bri-sub">Semana ${W.semana} (del ${rangoSemanaBri(W.semana).replace('–', ' al ')} de ${esc(D.mes)})</h4>
       <div class="tabla-scroll"><table class="ice-tabla tabla-bri">
-        <thead><tr><th>Ruta</th><th>Jefatura</th>${[1, 2, 3].map(p => `<th>ICE ${PRIO[p].corto}</th>`).join('')}<th>ÉPICA (no ICE)</th>${B.dias.map(d => `<th>${esc(d.slice(0, 3))}</th>`).join('')}<th>Total</th></tr></thead>
+        <thead><tr><th>Ruta</th><th>Jefatura</th>${[1, 2, 3].map(p => `<th>ICE ${PRIO[p].corto}</th>`).join('')}<th>ÉPICA (no ICE)</th><th>Repiten</th>${B.dias.map(d => `<th>${esc(d.slice(0, 3))}</th>`).join('')}<th>Total</th></tr></thead>
         <tbody>${W.rutas.map(r => `<tr><th scope="row">${esc(r.nombre)}</th><td class="bri-izq">${esc(r.jefaturas.join(', ') || '—')}</td>
-          ${[0, 1, 2].map(i => `<td>${num((r.prioridades || [])[i] || 0)}</td>`).join('')}<td>${num(r.agregados)}</td>${r.dias.map(d => celda(d.length)).join('')}<td class="mix-total">${num(r.ice + r.agregados)}</td></tr>`).join('')}</tbody>
-        <tfoot><tr><th scope="row">Total</th><td></td>${enRutas.map(n => `<td>${num(n)}</td>`).join('')}<td>${num(suma(r => r.agregados))}</td>${B.dias.map((_, d) => `<td>${num(suma(r => r.dias[d].length))}</td>`).join('')}<td>${num(suma(r => r.ice + r.agregados))}</td></tr></tfoot>
+          ${[0, 1, 2].map(i => `<td>${num((r.prioridades || [])[i] || 0)}</td>`).join('')}<td>${num(r.agregados)}</td><td>${num(r.repetidos || 0)}</td>${r.dias.map(d => celda(d.length)).join('')}<td class="mix-total">${num(r.dias.reduce((a, d) => a + d.length, 0))}</td></tr>`).join('')}</tbody>
+        <tfoot><tr><th scope="row">Total</th><td></td>${enRutas.map(n => `<td>${num(n)}</td>`).join('')}<td>${num(suma(r => r.agregados))}</td><td>${num(suma(r => r.repetidos || 0))}</td>${B.dias.map((_, d) => `<td>${num(suma(r => r.dias[d].length))}</td>`).join('')}<td>${num(suma(r => r.dias.reduce((a, d) => a + d.length, 0)))}</td></tr></tfoot>
       </table></div>
+      ${W.repetidos ? `<p class="ice-nota"><b>Cada listado trae P1 y P2.</b> Donde a un día le faltaba alguno se repite uno que ya va otro día de la semana (sale «(repite)»): de calificación baja (último ICE debajo de ${num((B.repetir || {}).bajo || 80)}, o de ${num((B.repetir || {}).si_bajo || 85)} si ya bajó de su promedio) y, si no hay, el de calificación más baja; siempre en contrafrecuencia y primero de la misma zona. Esta semana: ${plural(W.repetidos, 'repetido')}.</p>` : ''}
+      ${(W.sin_p1_p2 || []).length ? `<p class="ice-nota"><b>Sin P1 o P2 a la mano</b> (ninguno libre de preventa ese día a menos de ${metrosTexto(B.max_fuera)}): ${W.sin_p1_p2.map(([ruta, d, f]) => `${esc(ruta)} ${esc(B.dias[d].toLowerCase())} (sin ${f.map(p => `P${p}`).join(' ni ')})`).join('; ')}.</p>` : ''}
       ${W.dias_cortos ? `<p class="ice-nota"><b>${plural(W.dias_cortos, 'día quedó', 'días quedaron')} con menos de ${num(B.minimo)} clientes</b> (en rojo): no hay más clientes de ÉPICA en contrafrecuencia a menos de ${metrosTexto(B.max_fuera)} de la zona.</p>` : ''}`;
   }
 
@@ -3333,7 +3364,7 @@ const Ice = (function () {
 
     function popupBri(c, r, k) {
       const cl = porSapCliente[c[0]];
-      const nota = `<p class="pc-nota"><b>Brigadista · ${esc(r.nombre)}</b>: #${k} del ${esc(B.dias[dia].toLowerCase())} · ${esIceBri(c) ? `cliente ICE (${PRIO[tipoBri(c)] ? PRIO[tipoBri(c)].corto : '—'})${c[10] ? ', sin ÉPICA (no es «Cliente brigadista»)' : ''}` : `cliente de ÉPICA, no es ICE · ${esc(ubicacionBri(c).toLowerCase())}`} · preventa ${esc(c[4] || '—')} (${esc(c[5] || 'sin frecuencia')})</p>`;
+      const nota = `<p class="pc-nota"><b>Brigadista · ${esc(r.nombre)}</b>: #${k} del ${esc(B.dias[dia].toLowerCase())} · ${esIceBri(c) ? `cliente ICE (${PRIO[tipoBri(c)] ? PRIO[tipoBri(c)].corto : '—'})${repiteBri(c) ? `, repetido: su visita de siempre es el ${esc(visitaBri(c))}` : ''}${c[10] ? ', sin ÉPICA (no es «Cliente brigadista»)' : ''}` : `cliente de ÉPICA, no es ICE · ${esc(ubicacionBri(c).toLowerCase())}`} · preventa ${esc(c[4] || '—')} (${esc(c[5] || 'sin frecuencia')})</p>`;
       if (cl) return popupCliente(cl, nota);
       return `<div class="pc"><div class="pc-cab p3"><b>${esc(c[1] || 'Cliente sin nombre')}</b><span class="pc-sap">SAP <strong>${esc(c[0])}</strong></span></div>${enlacesMapa(c[2], c[3])}${nota}</div>`;
     }
@@ -3384,6 +3415,8 @@ const Ice = (function () {
       }).join('');
       document.querySelectorAll('#briLista .ruta-item').forEach(b => b.addEventListener('click', () => elegir(+b.dataset.i)));
       detalle();
+      // El botón de descarga dice de qué día son los listados
+      $('btnBrigadistas').innerHTML = `${svgIcono('descarga')}Descargar listados PDF del ${esc(B.dias[dia].toLowerCase())} ${esc(fechasBri(semanaBri().semana, dia).join(' y '))} ${esc(D.mes.slice(0, 3))}`;
     }
 
     function elegir(i) {
@@ -3404,15 +3437,15 @@ const Ice = (function () {
           <p>${esc(jefaturasBri(r))} · ${plural(lista.length, 'cliente')} en orden de visita${lista.length > 1 ? ` · recorrido de unos ${metrosTexto(largoBri(r.dias[dia]))} en línea recta de uno a otro` : ''}</p></div></div>
         <h4 class="bri-sub">Clientes ICE (P1, P2 y los P3 de la semana ${semanaBri().semana}) · ${num(ice.length)}</h4>
         <div class="tabla-scroll"><table class="ice-tabla">
-          <thead><tr><th class="izq">#</th><th class="izq">Tipo</th><th class="izq">SAP</th><th class="izq">Cliente</th><th class="izq">Dirección</th><th class="izq">Último ICE</th><th class="izq">Más le quitó</th></tr></thead>
-          <tbody>${ice.length ? ice.map(({ c, k }) => { const t = tipoBri(c); return `<tr><td class="izq">${k}</td><td class="izq">${PRIO[t] && t ? `<span class="prio ${PRIO[t].clase}">${PRIO[t].corto}</span>` : '—'}</td><td class="izq">${esc(c[0])}</td><td class="izq">${esc(nombreBri(c))}</td><td class="izq">${esc(direccionBri(c))}</td>${celdaT(iceBri(c))}${celdaT(peorBri(c))}</tr>`; }).join('')
-            : '<tr><td class="izq muted" colspan="7">Ningún cliente ICE este día.</td></tr>'}</tbody>
+          <thead><tr><th class="izq">#</th><th class="izq">Tipo</th><th class="izq">SAP</th><th class="izq">Cliente</th><th class="izq">Dirección</th><th class="izq">Último ICE</th><th class="izq">Más le quitó</th><th class="izq">ÉPICA</th><th>NG</th><th>FDF</th></tr></thead>
+          <tbody>${ice.length ? ice.map(({ c, k }) => { const t = tipoBri(c); return `<tr><td class="izq">${k}</td><td class="izq">${PRIO[t] && t ? `<span class="prio ${PRIO[t].clase}">${PRIO[t].corto}</span>` : '—'}</td><td class="izq">${esc(c[0])}</td><td class="izq"${repiteBri(c) ? ` title="Repetido: su visita de siempre es el ${esc(visitaBri(c))}"` : ''}>${esc(nombreBri(c))}</td><td class="izq">${esc(direccionBri(c))}</td>${celdaT(iceBri(c))}${celdaT(peorBri(c))}${celdasEpicaHtml(epicaBri(c))}</tr>`; }).join('')
+            : '<tr><td class="izq muted" colspan="10">Ningún cliente ICE este día.</td></tr>'}</tbody>
         </table></div>
         <h4 class="bri-sub">Clientes de ÉPICA que no son ICE · ${num(epica.length)}</h4>
         <div class="tabla-scroll"><table class="ice-tabla">
-          <thead><tr><th class="izq">#</th><th class="izq">SAP</th><th class="izq">Cliente</th><th class="izq">Dirección</th><th class="izq">Ubicación</th></tr></thead>
-          <tbody>${epica.length ? epica.map(({ c, k }) => `<tr><td class="izq">${k}</td><td class="izq">${esc(c[0])}</td><td class="izq">${esc(c[1])}</td><td class="izq">${esc(direccionBri(c))}</td><td class="izq">${esc(ubicacionBri(c))}</td></tr>`).join('')
-            : '<tr><td class="izq muted" colspan="5">No hizo falta agregar clientes de ÉPICA este día.</td></tr>'}</tbody>
+          <thead><tr><th class="izq">#</th><th class="izq">SAP</th><th class="izq">Cliente</th><th class="izq">Dirección</th><th class="izq">Ubicación</th><th class="izq">ÉPICA</th><th>NG</th><th>FDF</th></tr></thead>
+          <tbody>${epica.length ? epica.map(({ c, k }) => `<tr><td class="izq">${k}</td><td class="izq">${esc(c[0])}</td><td class="izq">${esc(c[1])}</td><td class="izq">${esc(direccionBri(c))}</td><td class="izq">${esc(ubicacionBri(c))}</td>${celdasEpicaHtml(epicaBri(c))}</tr>`).join('')
+            : '<tr><td class="izq muted" colspan="8">No hizo falta agregar clientes de ÉPICA este día.</td></tr>'}</tbody>
         </table></div>`;
     }
 
@@ -3422,7 +3455,7 @@ const Ice = (function () {
       pintar();
     }));
     pintar();
-    return { pintar };
+    return { pintar, dia: () => dia };
   }
 
   // Encabezado de una hoja del día d de la ruta r: franja, polígono y jefatura, el día y qué son
@@ -3437,14 +3470,16 @@ const Ice = (function () {
     const w = doc.texto(PDF_M, 50, r.nombre.toUpperCase(), { tam: 20, negrita: true, color: ROJO, max: ancho - 200 });
     if (sigue) doc.texto(PDF_M + w + 8, 50, '(continuación)', { tam: 9, color: GRIS_OSC });
     doc.texto(doc.W - PDF_M, 50, jefaturasBri(r).toUpperCase(), { tam: 11, negrita: true, color: NEGRO, alinear: 'der', max: 190 });
-    doc.texto(PDF_M, 72, `${dia.toUpperCase()} · ${plural(clientes.length, 'cliente').toUpperCase()}`, { tam: 13, negrita: true, color: NEGRO });
+    doc.texto(PDF_M, 72, `${dia.toUpperCase()} ${textoFechasBri(ctx.semana, d).toUpperCase()} · ${plural(clientes.length, 'cliente').toUpperCase()}`, { tam: 13, negrita: true, color: NEGRO, max: ancho });
     if (sigue) { ctx.y = 80; return; }
     const ice = clientes.filter(esIceBri).length;
     const texto = clientes.length
-      ? `${plural(ice, 'cliente ICE', 'clientes ICE')} (P1 y P2 de todas las semanas y P3 de esta semana) y ${plural(clientes.length - ice, 'cliente de ÉPICA que no es ICE', 'clientes de ÉPICA que no son ICE')}. # = orden de visita del día. Todos en contrafrecuencia: su preventa no los visita ${losDias(dia)}.`
+      ? `${plural(ice, 'cliente ICE', 'clientes ICE')} (P1 y P2 de todas las semanas y P3 de esta semana${clientes.some(repiteBri) ? `; ${plural(clientes.filter(repiteBri).length, 'P1 o P2 repetido', 'P1 o P2 repetidos')}, marcados «(repite)»: ya van otro día de la semana y se agregan para que el listado traiga P1 y P2` : ''}) y ${plural(clientes.length - ice, 'cliente de ÉPICA que no es ICE', 'clientes de ÉPICA que no son ICE')}. # = orden de visita del día. Todos en contrafrecuencia: su preventa no los visita ${losDias(dia)}.`
       : `Sin clientes: ninguno de la zona ni cercano (a menos de ${metrosTexto(B.max_fuera)}) al que se le pueda hacer ÉPICA está libre de preventa ${losDias(dia)}.`;
     let y = 88;
     for (const linea of PDF.renglones(texto, ancho, 8.5)) { doc.texto(PDF_M, y, linea, { tam: 8.5, color: NEGRO }); y += 11; }
+    const nota = `ÉPICA: la de ${D.mes} hecha por brigadistas${epicaAl() ? ` (datos al ${fechaLarga(epicaAl())})` : ''} (la de preventa y farmers no cuenta): calificación y fecha en verde si no tuvo incidencias y en rojo si tuvo alguna, o Pendiente. ${notaNgFdf()}`;
+    for (const linea of PDF.renglones(nota, ancho, 7)) { doc.texto(PDF_M, y, linea, { tam: 7, color: GRIS_OSC }); y += 9; }
     ctx.y = y;
   }
 
@@ -3457,10 +3492,10 @@ const Ice = (function () {
     ctx.y = y + 18;
   }
 
-  // PDF de una ruta: una hoja por día (lunes a sábado) con el listado de sus clientes ICE del
-  // mapa y, aparte, el de sus clientes de ÉPICA que no son ICE
-  function pdfBrigadista(r) {
-    const B = D.brigadistas;
+  // PDF de una ruta con sus clientes del día d de la semana elegida (pedido del usuario: solo el día):
+  // el listado de sus clientes ICE y, aparte, el de sus clientes de ÉPICA que no son ICE, cada uno con
+  // su ÉPICA de brigadistas, NG y FDF
+  function pdfBrigadista(r, d) {
     const doc = new PDF.Documento({ titulo: `Brigadistas · ${r.nombre} · semana ${semanaBri().semana} · ${D.unidad}` });
     const ctx = { doc, y: 0, rutaPaginas: [], semana: semanaBri().semana };
     doc.pie((n, total) => {
@@ -3471,44 +3506,44 @@ const Ice = (function () {
       doc.texto(doc.W - PDF_M, doc.H - 19, `Página ${n} de ${total}`, { tam: 6.5, color: GRIS_OSC, alinear: 'der' });
     });
     // Los anchos de cada tabla suman el ancho útil de la hoja (612 - 2 · PDF_M)
-    const colIce = [{ titulo: '#', ancho: 18 }, { titulo: 'Tipo', ancho: 30 }, { titulo: 'SAP', ancho: 54 }, { titulo: 'Cliente', ancho: 140 },
-                    { titulo: 'Dirección', ancho: 150 }, { titulo: 'Último ICE', ancho: 50, alinear: 'der' }, { titulo: 'Más le quitó', ancho: 106 }];
-    const colEpica = [{ titulo: '#', ancho: 18 }, { titulo: 'SAP', ancho: 54 }, { titulo: 'Cliente', ancho: 170 }, { titulo: 'Dirección', ancho: 196 },
-                      { titulo: 'Ubicación', ancho: 110 }];
-    B.dias.forEach((_, d) => {
-      const lista = r.dias[d].map((c, k) => ({ c, k: k + 1 }));
-      const ice = lista.filter(x => esIceBri(x.c)), epica = lista.filter(x => !esIceBri(x.c));
-      const nueva = () => hojaBrigadista(ctx, r, d, true);
-      hojaBrigadista(ctx, r, d, false);
-      if (!lista.length) return;
-      seccionBrigadista(ctx, `CLIENTES ICE (P1, P2 Y P3 DE LA SEMANA ${ctx.semana}) · ${ice.length}`, nueva);
-      if (ice.length) {
-        tablaPdf(ctx, colIce, ice.map(({ c, k }) => [k, { tipo: tipoBri(c) }, c[0], c[10] ? { texto: nombreBri(c), negrita: true } : nombreBri(c), direccionBri(c), iceBri(c), peorBri(c)]), nueva);
-      } else {
-        ctx.doc.texto(PDF_M, ctx.y + 10, 'Ningún cliente ICE este día.', { tam: 8.5, color: GRIS_OSC });
-        ctx.y += 16;
-      }
-      if (epica.length) {
-        seccionBrigadista(ctx, `CLIENTES DE ÉPICA QUE NO SON ICE · ${epica.length}`, nueva);
-        tablaPdf(ctx, colEpica, epica.map(({ c, k }) => [k, c[0], c[1], direccionBri(c),
-          c[6] === 2 ? { texto: ubicacionBri(c), negrita: true } : ubicacionBri(c)]), nueva);
-      }
-    });
+    const colIce = [{ titulo: '#', ancho: 16 }, { titulo: 'Tipo', ancho: 28 }, { titulo: 'SAP', ancho: 50 }, { titulo: 'Cliente', ancho: 112 },
+                    { titulo: 'Dirección', ancho: 104 }, { titulo: 'Últ. ICE', ancho: 44, alinear: 'der' }, { titulo: 'Más le quitó', ancho: 74 },
+                    { titulo: 'ÉPICA', ancho: 72 }, { titulo: 'NG', ancho: 22 }, { titulo: 'FDF', ancho: 26 }];
+    const colEpica = [{ titulo: '#', ancho: 16 }, { titulo: 'SAP', ancho: 50 }, { titulo: 'Cliente', ancho: 130 }, { titulo: 'Dirección', ancho: 140 },
+                      { titulo: 'Ubicación', ancho: 92 }, { titulo: 'ÉPICA', ancho: 72 }, { titulo: 'NG', ancho: 22 }, { titulo: 'FDF', ancho: 26 }];
+    const epica3 = c => { const e = epicaBri(c); return [celdaEpica(e), celdaNg(e), celdaFdf(e)]; };
+    const lista = r.dias[d].map((c, k) => ({ c, k: k + 1 }));
+    const ice = lista.filter(x => esIceBri(x.c)), epica = lista.filter(x => !esIceBri(x.c));
+    const nueva = () => hojaBrigadista(ctx, r, d, true);
+    hojaBrigadista(ctx, r, d, false);
+    if (!lista.length) return doc;
+    seccionBrigadista(ctx, `CLIENTES ICE (P1, P2 Y P3 DE LA SEMANA ${ctx.semana}) · ${ice.length}`, nueva);
+    if (ice.length) {
+      tablaPdf(ctx, colIce, ice.map(({ c, k }) => [k, { tipo: tipoBri(c) }, c[0], c[10] ? { texto: nombreBri(c), negrita: true } : nombreBri(c), direccionBri(c), iceBri(c), peorBri(c), ...epica3(c)]), nueva);
+    } else {
+      ctx.doc.texto(PDF_M, ctx.y + 10, 'Ningún cliente ICE este día.', { tam: 8.5, color: GRIS_OSC });
+      ctx.y += 16;
+    }
+    if (epica.length) {
+      seccionBrigadista(ctx, `CLIENTES DE ÉPICA QUE NO SON ICE · ${epica.length}`, nueva);
+      tablaPdf(ctx, colEpica, epica.map(({ c, k }) => [k, c[0], c[1], direccionBri(c),
+        c[6] === 2 ? { texto: ubicacionBri(c), negrita: true } : ubicacionBri(c), ...epica3(c)]), nueva);
+    }
     return doc;
   }
 
-  // ZIP con un PDF por ruta (RUTAICE####, un polígono cada una)
-  async function zipBrigadistas() {
-    const W = semanaBri();
-    const raiz = limpioArchivo(`Brigadistas_${D.unidad}_Semana${W.semana}_${rangoSemanaBri(W.semana).replace('–', '-')}_${D.mes}_${D.anio}`), entradas = [];
+  // ZIP con un PDF por ruta (RUTAICE####, una zona cada una) con sus clientes del día d de la semana elegida
+  async function zipBrigadistas(d) {
+    const W = semanaBri(), B = D.brigadistas, fechas = fechasBri(W.semana, d);
+    const raiz = limpioArchivo(`Brigadistas_${D.unidad}_${B.dias[d]}_${fechas.join('_y_')}_${D.mes}_${D.anio}`), entradas = [];
     let hojas = 0;
     for (const r of W.rutas) {
-      const doc = pdfBrigadista(r);
+      const doc = pdfBrigadista(r, d);
       hojas += doc.paginas.length;
       entradas.push({ nombre: `${raiz}/${limpioArchivo(r.nombre)}.pdf`, datos: new Uint8Array(await doc.blob().arrayBuffer()) });
     }
     Archivos.descargar(await Archivos.zip(entradas), `${raiz}.zip`);
-    return { pdfs: entradas.length, hojas };
+    return { pdfs: entradas.length, hojas, dia: `${B.dias[d].toLowerCase()} ${textoFechasBri(W.semana, d)}` };
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar);
