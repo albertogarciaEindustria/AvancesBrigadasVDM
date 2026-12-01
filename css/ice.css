@@ -599,3 +599,7 @@ body.ck-abierto { overflow: hidden; }
 .tabla-mov td.mov-igual { background: var(--gris-2); font-weight: 800; }
 .tabla-mov td.mov-sube { color: var(--negro); }
 .tabla-mov td.mov-baja { color: var(--coke-osc); }
+
+/* Pestaña Brigadistas (js/ice.js brigadistasPanel): días con menos del mínimo en rojo */
+.tabla-bri td.bri-izq { text-align: left; }
+.tabla-bri td.bri-corto { color: var(--coke-osc); font-weight: 800; }
