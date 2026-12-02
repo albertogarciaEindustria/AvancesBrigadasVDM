@@ -3270,6 +3270,11 @@ const Ice = (function () {
           <span>${diasAvance.length ? `Un ZIP con la tabla del <b>avance del día</b> en <b>PNG y PDF</b>: por brigadista, cuántas ÉPICAs hizo <b>en su RUTAICE</b> (a clientes del listado de su ruta ese día; su RUTAICE es la zona donde hizo más) y cuántas <b>fuera</b>, con la <b>calificación promedio</b> de cada grupo.` : `Aún no hay ÉPICAs de brigadistas en ${esc(D.mes)}: el avance sale cuando las haya.`}</span>
           <p class="mapa-ayuda descarga-estado" id="btnAvanceBriEstado" role="status" aria-live="polite"></p>
         </div>
+        <div class="ice-descargas" style="margin-top:0">
+          <button type="button" class="ice-btn rojo" id="btnRutasIce">${svgIcono('descarga')}RutasICE</button>
+          <span>Un <b>KMZ</b> con las <b>zonas de las ${num(B.semanas[0].rutas.length)} rutas</b> de brigadistas (RUTAICE1001, RUTAICE1002…), cada una con su nombre, color y jefaturas, para abrirlo en Google Earth, Google My Maps o QGIS.</span>
+          <p class="mapa-ayuda descarga-estado" id="btnRutasIceEstado" role="status" aria-live="polite"></p>
+        </div>
         <div class="mapa-controles">
           <div class="segmento dias" role="group" aria-label="Semana del mes">
             ${B.semanas.map((w, i) => `<button type="button" data-bri-semana="${i}" aria-pressed="${i === semBri}">Semana ${w.semana} · ${rangoSemanaBri(w.semana)} ${esc(D.mes.slice(0, 3))}${w.semana === semanaHoyBri() ? ' · esta' : ''}</button>`).join('')}
@@ -3330,6 +3335,20 @@ const Ice = (function () {
         }
       }, 30);
     });
+    $('btnRutasIce').addEventListener('click', async () => {
+      const boton = $('btnRutasIce'), estado = $('btnRutasIceEstado');
+      boton.disabled = true;
+      estado.textContent = 'Generando el KMZ...';
+      try {
+        const n = await kmzRutasIce();
+        estado.textContent = `KMZ listo: ${plural(n, 'zona')} de RutasICE. Revisa tus descargas.`;
+      } catch (e) {
+        console.error(e);
+        estado.textContent = 'No se pudo generar el KMZ.';
+      } finally {
+        boton.disabled = false;
+      }
+    });
     document.querySelectorAll('#p-brigadistas [data-bri-semana]').forEach(b => b.addEventListener('click', () => {
       document.querySelectorAll('#p-brigadistas [data-bri-semana]').forEach(x => x.setAttribute('aria-pressed', x === b));
       semBri = +b.dataset.briSemana;
@@ -3339,6 +3358,24 @@ const Ice = (function () {
     }));
     tablaBri();
     vistaBri = mapaRecorridosBri(Math.max(0, hoyI));
+  }
+
+  // KMZ de las zonas de las rutas de brigadistas (botón «RutasICE»): una marca por ruta con su
+  // nombre, el color que tiene en el mapa y sus jefaturas. Devuelve cuántas zonas lleva
+  async function kmzRutasIce() {
+    const B = D.brigadistas;
+    const hex = c => '#' + c.match(/\d+/g).slice(0, 3).map(n => (+n).toString(16).padStart(2, '0')).join('');
+    const marcas = B.semanas[0].rutas.map((r, i) => (r.poligono || []).length ? {
+      nombre: r.nombre, color: hex(colorRuta(i)), relleno: 0.2, ancho: 3, poligonos: r.poligono,
+      descripcion: `${jefaturasBri(r)}${r.area_km2 != null ? ` · ${num(r.area_km2, 2)} km²` : ''}`,
+      datos: { ruta: r.nombre, jefaturas: r.jefaturas.join(', '), area_km2: r.area_km2 != null ? r.area_km2 : '' },
+    } : null).filter(Boolean);
+    if (!marcas.length) throw new Error('Sin zonas de rutas');
+    const fuente = B.zonas_cerradas ? ' Límites trazados sobre las calles de OpenStreetMap (© colaboradores de OpenStreetMap).' : '';
+    Archivos.descargar(await Archivos.kmzCarpetas(`RutasICE · ${D.unidad}`,
+      `Zonas de las rutas de brigadistas ICE de la unidad ${D.unidad} (RUTAICE1001, RUTAICE1002…)${B.zonas_cerradas ? ', cerradas sobre las calles a partir de los polígonos del mapa ICE de My Maps' : ', polígonos del mapa ICE de My Maps'}.${fuente} Publicado ${D.generado}.`,
+      [{ nombre: `RutasICE de ${D.unidad}`, marcas }]), `RutasICE_${D.unidad}_${D.hoy}.kmz`);
+    return marcas.length;
   }
 
   // Tabla de la semana elegida: cuántos clientes ICE (P1, P2, P3 de esa semana) y de ÉPICA lleva
