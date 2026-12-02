@@ -3206,7 +3206,9 @@ const Ice = (function () {
   const tipoBri = c => c[8] || (porSapCliente[c[0]] ? porSapCliente[c[0]][4] : 0);   // P1, P2 o P3 del mes
   const direccionBri = c => c[9] || (porSapCliente[c[0]] || [])[13] || '';
   // «(sin ÉPICA)» va antes del nombre para que no se corte en el PDF
-  const nombreBri = c => `${repiteBri(c) ? '(repite) ' : ''}${c[10] ? '(sin ÉPICA) ' : ''}${c[1] || 'Cliente sin nombre'}`;
+  // Repetido que ese día también visita su preventa (no había P1/P2 de la zona libre de preventa): c[12]
+  const conPreventaBri = c => repiteBri(c) && !!c[12];
+  const nombreBri = c => `${repiteBri(c) ? (conPreventaBri(c) ? '(repite, con preventa) ' : '(repite) ') : ''}${c[10] ? '(sin ÉPICA) ' : ''}${c[1] || 'Cliente sin nombre'}`;
   const ubicacionBri = c => c[6] === 2 ? `Fuera de la zona · ${metrosTexto(c[7])}` : 'En la zona';
   const largoBri = dia => dia.reduce((s, c, i) => i ? s + L.latLng(dia[i - 1][2], dia[i - 1][3]).distanceTo([c[2], c[3]]) : 0, 0);
   // Último ICE: el del mes (en negritas con el mes) si ya se evaluó; si no, el último del universo
@@ -3353,8 +3355,8 @@ const Ice = (function () {
           ${[0, 1, 2].map(i => `<td>${num((r.prioridades || [])[i] || 0)}</td>`).join('')}<td>${num(r.agregados)}</td><td>${num(r.repetidos || 0)}</td>${r.dias.map(d => celda(d.length)).join('')}<td class="mix-total">${num(r.dias.reduce((a, d) => a + d.length, 0))}</td></tr>`).join('')}</tbody>
         <tfoot><tr><th scope="row">Total</th><td></td>${enRutas.map(n => `<td>${num(n)}</td>`).join('')}<td>${num(suma(r => r.agregados))}</td><td>${num(suma(r => r.repetidos || 0))}</td>${B.dias.map((_, d) => `<td>${num(suma(r => r.dias[d].length))}</td>`).join('')}<td>${num(suma(r => r.dias.reduce((a, d) => a + d.length, 0)))}</td></tr></tfoot>
       </table></div>
-      ${W.repetidos ? `<p class="ice-nota"><b>Cada listado trae P1 y P2.</b> Donde a un día le faltaba alguno se repite uno que ya va otro día de la semana (sale «(repite)»): de calificación baja (último ICE debajo de ${num((B.repetir || {}).bajo || 80)}, o de ${num((B.repetir || {}).si_bajo || 85)} si ya bajó de su promedio) y, si no hay, el de calificación más baja; siempre en contrafrecuencia y primero de la misma zona. Esta semana: ${plural(W.repetidos, 'repetido')}.</p>` : ''}
-      ${(W.sin_p1_p2 || []).length ? `<p class="ice-nota"><b>Sin P1 o P2 a la mano</b> (ninguno libre de preventa ese día a menos de ${metrosTexto(B.max_fuera)}): ${W.sin_p1_p2.map(([ruta, d, f]) => `${esc(ruta)} ${esc(B.dias[d].toLowerCase())} (sin ${f.map(p => `P${p}`).join(' ni ')})`).join('; ')}.</p>` : ''}
+      ${W.repetidos ? `<p class="ice-nota"><b>Cada listado trae P1 y P2.</b> Donde a un día le faltaba alguno se repite uno <b>de la misma zona</b> que ya va otro día de la semana (sale «(repite)»): de calificación baja (último ICE debajo de ${num((B.repetir || {}).bajo || 80)}, o de ${num((B.repetir || {}).si_bajo || 85)} si ya bajó de su promedio) y, si no hay, el de calificación más baja; de preferencia en contrafrecuencia y, si ninguno de la zona está libre de preventa ese día, uno que ese día también visita su preventa (sale «(repite, con preventa)»). Esta semana: ${plural(W.repetidos, 'repetido')}.</p>` : ''}
+      ${(W.sin_p1_p2 || []).length ? `<p class="ice-nota"><b>Sin P1 o P2 a la mano</b> (ningún P1 o P2 de su zona disponible ese día): ${W.sin_p1_p2.map(([ruta, d, f]) => `${esc(ruta)} ${esc(B.dias[d].toLowerCase())} (sin ${f.map(p => `P${p}`).join(' ni ')})`).join('; ')}.</p>` : ''}
       ${W.dias_cortos ? `<p class="ice-nota"><b>${plural(W.dias_cortos, 'día quedó', 'días quedaron')} con menos de ${num(B.minimo)} clientes</b> (en rojo): no hay más clientes de ÉPICA en contrafrecuencia a menos de ${metrosTexto(B.max_fuera)} de la zona.</p>` : ''}`;
   }
 
@@ -3387,7 +3389,7 @@ const Ice = (function () {
 
     function popupBri(c, r, k) {
       const cl = porSapCliente[c[0]];
-      const nota = `<p class="pc-nota"><b>Brigadista · ${esc(r.nombre)}</b>: #${k} del ${esc(B.dias[dia].toLowerCase())} · ${esIceBri(c) ? `cliente ICE (${PRIO[tipoBri(c)] ? PRIO[tipoBri(c)].corto : '—'})${repiteBri(c) ? `, repetido: su visita de siempre es el ${esc(visitaBri(c))}` : ''}${c[10] ? ', sin ÉPICA (no es «Cliente brigadista»)' : ''}` : `cliente de ÉPICA, no es ICE · ${esc(ubicacionBri(c).toLowerCase())}`} · preventa ${esc(c[4] || '—')} (${esc(c[5] || 'sin frecuencia')})</p>`;
+      const nota = `<p class="pc-nota"><b>Brigadista · ${esc(r.nombre)}</b>: #${k} del ${esc(B.dias[dia].toLowerCase())} · ${esIceBri(c) ? `cliente ICE (${PRIO[tipoBri(c)] ? PRIO[tipoBri(c)].corto : '—'})${repiteBri(c) ? `, repetido: su visita de siempre es el ${esc(visitaBri(c))}${conPreventaBri(c) ? '; este día también va su preventa' : ''}` : ''}${c[10] ? ', sin ÉPICA (no es «Cliente brigadista»)' : ''}` : `cliente de ÉPICA, no es ICE · ${esc(ubicacionBri(c).toLowerCase())}`} · preventa ${esc(c[4] || '—')} (${esc(c[5] || 'sin frecuencia')})</p>`;
       if (cl) return popupCliente(cl, nota);
       return `<div class="pc"><div class="pc-cab p3"><b>${esc(c[1] || 'Cliente sin nombre')}</b><span class="pc-sap">SAP <strong>${esc(c[0])}</strong></span></div>${enlacesMapa(c[2], c[3])}${nota}</div>`;
     }
@@ -3461,7 +3463,7 @@ const Ice = (function () {
         <h4 class="bri-sub">Clientes ICE (P1, P2 y los P3 de la semana ${semanaBri().semana}) · ${num(ice.length)}</h4>
         <div class="tabla-scroll"><table class="ice-tabla">
           <thead><tr><th class="izq">#</th><th class="izq">Tipo</th><th class="izq">SAP</th><th class="izq">Cliente</th><th class="izq">Dirección</th><th class="izq">Último ICE</th><th class="izq">Más le quitó</th><th class="izq">ÉPICA</th><th>NG</th><th>FDF</th></tr></thead>
-          <tbody>${ice.length ? ice.map(({ c, k }) => { const t = tipoBri(c); return `<tr><td class="izq">${k}</td><td class="izq">${PRIO[t] && t ? `<span class="prio ${PRIO[t].clase}">${PRIO[t].corto}</span>` : '—'}</td><td class="izq">${esc(c[0])}</td><td class="izq"${repiteBri(c) ? ` title="Repetido: su visita de siempre es el ${esc(visitaBri(c))}"` : ''}>${esc(nombreBri(c))}</td><td class="izq">${esc(direccionBri(c))}</td>${celdaT(iceBri(c))}${celdaT(peorBri(c))}${celdasEpicaHtml(epicaBri(c))}</tr>`; }).join('')
+          <tbody>${ice.length ? ice.map(({ c, k }) => { const t = tipoBri(c); return `<tr><td class="izq">${k}</td><td class="izq">${PRIO[t] && t ? `<span class="prio ${PRIO[t].clase}">${PRIO[t].corto}</span>` : '—'}</td><td class="izq">${esc(c[0])}</td><td class="izq"${repiteBri(c) ? ` title="Repetido: su visita de siempre es el ${esc(visitaBri(c))}${conPreventaBri(c) ? '; este día también va su preventa' : ''}"` : ''}>${esc(nombreBri(c))}</td><td class="izq">${esc(direccionBri(c))}</td>${celdaT(iceBri(c))}${celdaT(peorBri(c))}${celdasEpicaHtml(epicaBri(c))}</tr>`; }).join('')
             : '<tr><td class="izq muted" colspan="10">Ningún cliente ICE este día.</td></tr>'}</tbody>
         </table></div>
         <h4 class="bri-sub">Clientes de ÉPICA que no son ICE · ${num(epica.length)}</h4>
@@ -3598,7 +3600,7 @@ const Ice = (function () {
     if (sigue) { ctx.y = 80; return; }
     const ice = clientes.filter(esIceBri).length;
     const texto = clientes.length
-      ? `${plural(ice, 'cliente ICE', 'clientes ICE')} (P1 y P2 de todas las semanas y P3 de esta semana${clientes.some(repiteBri) ? `; ${plural(clientes.filter(repiteBri).length, 'P1 o P2 repetido', 'P1 o P2 repetidos')}, marcados «(repite)»: ya van otro día de la semana y se agregan para que el listado traiga P1 y P2` : ''}) y ${plural(clientes.length - ice, 'cliente de ÉPICA que no es ICE', 'clientes de ÉPICA que no son ICE')}. # = orden de visita del día. Todos en contrafrecuencia: su preventa no los visita ${losDias(dia)}.`
+      ? `${plural(ice, 'cliente ICE', 'clientes ICE')} (P1 y P2 de todas las semanas y P3 de esta semana${clientes.some(repiteBri) ? `; ${plural(clientes.filter(repiteBri).length, 'P1 o P2 repetido', 'P1 o P2 repetidos')}, marcados «(repite)»: de tu zona, ya van otro día de la semana y se agregan para que el listado traiga P1 y P2${clientes.some(conPreventaBri) ? '; «con preventa»: ese día también los visita su preventa' : ''}` : ''}) y ${plural(clientes.length - ice, 'cliente de ÉPICA que no es ICE', 'clientes de ÉPICA que no son ICE')}. # = orden de visita del día. Todos en contrafrecuencia: su preventa no los visita ${losDias(dia)}.`
       : `Sin clientes: ninguno de la zona ni cercano (a menos de ${metrosTexto(B.max_fuera)}) al que se le pueda hacer ÉPICA está libre de preventa ${losDias(dia)}.`;
     let y = 88;
     for (const linea of PDF.renglones(texto, ancho, 8.5)) { doc.texto(PDF_M, y, linea, { tam: 8.5, color: NEGRO }); y += 11; }
