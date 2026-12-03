@@ -1,6 +1,6 @@
 /* Generador mínimo de PDF (sin librerías externas): texto en Helvetica y
  * Helvetica-Bold (fuentes estándar de todo lector de PDF, codificación WinAnsi:
- * acentos y ñ incluidos), líneas y rectángulos. Las coordenadas van en puntos
+ * acentos y ñ incluidos), líneas, rectángulos e imágenes JPEG. Las coordenadas van en puntos
  * desde la esquina superior izquierda; el texto se coloca por su línea base.
  * Lo usa la página ICE para imprimir las listas de rutas (con QR de ubicación). */
 const PDF = (function () {
@@ -99,7 +99,7 @@ const PDF = (function () {
   class Documento {
     constructor({ ancho: W = 612, alto: H = 792, titulo = '' } = {}) {
       this.W = W; this.H = H; this.titulo = titulo;
-      this.paginas = []; this.ops = null; this._pie = null;
+      this.paginas = []; this.ops = null; this._pie = null; this.imagenes = [];
     }
 
     pagina() { this.ops = []; this.paginas.push(this.ops); return this; }
@@ -174,6 +174,27 @@ const PDF = (function () {
       this.texto(x, y - lado * 0.12, '!', { tam: lado * 0.78, negrita: true, color: '#000000', alinear: 'centro' });
     }
 
+    /** Palomita de «ya hecho» (como ✅, que las fuentes estándar de PDF no traen) de `lado`
+     *  puntos, centrada en x y con la base en y: cuadro verde redondeado con la palomita blanca. */
+    palomita(x, y, lado = 9) {
+      const r = lado * 0.22, x0 = x - lado / 2, y0 = y - lado, x1 = x0 + lado, y1 = y;
+      const P = (px, py) => `${f(px)} ${f(this.H - py)}`, k = 0.5523 * r;
+      const caja = `${P(x0 + r, y0)} m ${P(x1 - r, y0)} l ${P(x1 - r + k, y0)} ${P(x1, y0 + r - k)} ${P(x1, y0 + r)} c ` +
+                   `${P(x1, y1 - r)} l ${P(x1, y1 - r + k)} ${P(x1 - r + k, y1)} ${P(x1 - r, y1)} c ` +
+                   `${P(x0 + r, y1)} l ${P(x0 + r - k, y1)} ${P(x0, y1 - r + k)} ${P(x0, y1 - r)} c ` +
+                   `${P(x0, y0 + r)} l ${P(x0, y0 + r - k)} ${P(x0 + r - k, y0)} ${P(x0 + r, y0)} c h f`;
+      this.ops.push(`q ${rgb('#3BA34A')} rg ${caja} ` +
+                    `${rgb('#FFFFFF')} RG ${f(lado * 0.15)} w 1 J 1 j ` +
+                    `${P(x0 + lado * 0.24, y0 + lado * 0.53)} m ${P(x0 + lado * 0.43, y0 + lado * 0.72)} l ${P(x0 + lado * 0.77, y0 + lado * 0.3)} l S Q`);
+    }
+
+    /** Imagen JPEG (bytes en un Uint8Array, de pw × ph píxeles) en el cuadro (x, y, w, h). */
+    imagen(x, y, w, h, jpeg, pw, ph) {
+      const nombre = `Im${this.imagenes.length + 1}`;
+      this.imagenes.push({ nombre, jpeg, pw, ph });
+      this.ops.push(`q ${f(w)} 0 0 ${f(h)} ${f(x)} ${f(this.H - y - h)} cm /${nombre} Do Q`);
+    }
+
     /** fn(número de página, total) se llama en cada página al cerrar el documento. */
     pie(fn) { this._pie = fn; }
 
@@ -187,12 +208,17 @@ const PDF = (function () {
       const catalogo = agregar(null), paginas = agregar(null);
       const f1 = agregar('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
       const f2 = agregar('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+      // Imágenes: los bytes del JPEG van tal cual en el flujo (un carácter por byte)
+      const binario = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return s; };
+      const xobjetos = this.imagenes.map(im => `/${im.nombre} ${agregar(`<< /Type /XObject /Subtype /Image /Width ${im.pw} /Height ${im.ph} ` +
+        `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.jpeg.length} >>\nstream\n${binario(im.jpeg)}\nendstream`)} 0 R`);
+      const conImagenes = xobjetos.length ? ` /XObject << ${xobjetos.join(' ')} >>` : '';
       const kids = [];
       for (const ops of this.paginas) {
         const contenido = ops.join('\n');
         const c = agregar(`<< /Length ${contenido.length} >>\nstream\n${contenido}\nendstream`);
         kids.push(agregar(`<< /Type /Page /Parent ${paginas} 0 R /MediaBox [0 0 ${this.W} ${this.H}] ` +
-                          `/Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> >> /Contents ${c} 0 R >>`));
+                          `/Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >>${conImagenes} >> /Contents ${c} 0 R >>`));
       }
       objs[catalogo - 1] = `<< /Type /Catalog /Pages ${paginas} 0 R >>`;
       objs[paginas - 1] = `<< /Type /Pages /Kids [${kids.map(k => k + ' 0 R').join(' ')}] /Count ${kids.length} >>`;
@@ -210,7 +236,7 @@ const PDF = (function () {
       salida += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` +
                 posiciones.map(p => String(p).padStart(10, '0') + ' 00000 n \n').join('') +
                 `trailer\n<< /Size ${objs.length + 1} /Root ${catalogo} 0 R /Info ${info} 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-      // Todo es ASCII salvo los 4 bytes binarios del encabezado (latin-1)
+      // Todo es ASCII salvo los 4 bytes binarios del encabezado y los de las imágenes (latin-1)
       const bytes = new Uint8Array(salida.length);
       for (let i = 0; i < salida.length; i++) bytes[i] = salida.charCodeAt(i) & 0xFF;
       return new Blob([bytes], { type: 'application/pdf' });

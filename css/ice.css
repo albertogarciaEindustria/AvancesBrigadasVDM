@@ -600,16 +600,21 @@ body.ck-abierto { overflow: hidden; }
 .tabla-mov td.mov-sube { color: var(--negro); }
 .tabla-mov td.mov-baja { color: var(--coke-osc); }
 
-/* Pestaña Brigadistas (js/ice.js brigadistasPanel): días con menos del mínimo en rojo */
-.tabla-bri td.bri-izq { text-align: left; }
+/* Pestaña Brigadistas (js/ice.js brigadistasPanel): tabla de zonas, las del día resaltadas */
+.tabla-bri td.bri-izq, .tabla-bri th.bri-izq { text-align: left; }
 .tabla-bri td.bri-corto { color: var(--coke-osc); font-weight: 800; }
-/* Brigadistas: listado del polígono elegido y orden de visita en el mapa */
+/* Brigadistas: listado de la zona elegida y orden de visita en el mapa */
 .bri-sub { margin: 18px 0 6px; font-size: 13px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
 .ruta-detalle td.negrita { font-weight: 700; }
 .bri-num { background: none; border: 0; }
 .bri-num span { display: inline-block; transform: translate(-50%, -135%); min-width: 20px; padding: 1px 5px; font-size: 11px; font-weight: 800; text-align: center; color: var(--blanco); background: var(--negro); border: 1px solid var(--blanco); box-shadow: 0 1px 3px rgba(0,0,0,.4); font-variant-numeric: tabular-nums; }
 .bri-cuadro { display: inline-block; width: 14px; height: 11px; border: 2px solid var(--tinta2); background: rgba(0,0,0,.06); vertical-align: -1px; }
 .bri-etiqueta span { opacity: .92; }
+.bri-cuadro.gris { border-style: dashed; border-color: #8A8A8A; background: transparent; }
+.punto-prio.bri-eval { border-color: #1B7A33; box-shadow: 0 0 0 1px #1B7A33; }
+.tabla-bri tr.bri-hoy > * { background: rgba(244, 0, 0, .07); }
+.tabla-bri th .ruta-sw { display: inline-block; margin-right: 6px; vertical-align: -2px; }
+#briDetalle .ice-tabla tr.negrita td { font-weight: 800; }
 /* Brigadistas: ÉPICA de brigadistas del mes en verde (sin incidencias), rojo (NoGeo o foto de foto) o pendiente */
 .bri-epica { font-weight: 700; }
 .bri-epica.bien { color: #1B7A33; }
