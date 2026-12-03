@@ -3226,6 +3226,18 @@ const Ice = (function () {
     return `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}-${String(f.getDate()).padStart(2, '0')}`;
   }
   const textoFechaBri = d => { const f = partes(fechaBri(d)); return `${f.d} de ${MESES[f.m - 1]}`; };
+  // Vista «Todas las zonas» (botón junto a los días): dia = TODAS_BRI y salen todas aunque no les toque
+  const TODAS_BRI = -1;
+  const activaBri = (r, dia) => dia === TODAS_BRI || r.dias.includes(dia);
+  // Día (0 = lunes) y fecha del listado de la zona r: el día elegido si le toca; si no (vista «Todas
+  // las zonas»), el más próximo de sus días
+  function diaFechaBri(r, dia) {
+    const ds = dia >= 0 && r.dias.includes(dia) ? [dia] : r.dias.length ? r.dias : [Math.max(0, dia)];
+    return ds.map(d => ({ d, fecha: fechaBri(d) })).sort((a, b) => a.fecha.localeCompare(b.fecha))[0];
+  }
+  // Listado ordenado por tipo (pedido del usuario): primero los P1, luego los P2 y al final los P3; dentro
+  // de cada tipo, en orden de visita. k = su número en el recorrido (el del mapa y de la foto)
+  const ordenTipoBri = r => r.clientes.map((c, i) => ({ c, k: i + 1 })).sort((a, b) => (tipoBri(a.c) || 9) - (tipoBri(b.c) || 9) || a.k - b.k);
   // Días de cada semana del mes de esa fecha (como la pestaña Semanas): 1–7, 8–14, 15–21 y del 22 al fin
   const rangosSemanaBri = iso => { const f = partes(iso), fin = new Date(f.a, f.m, 0).getDate(); return { 1: '1–7', 2: '8–14', 3: '15–21', 4: `22–${fin}` }; };
   // Clientes P3 de la zona con su lugar en el listado, ordenados por la semana en que más se evalúan
@@ -3272,7 +3284,7 @@ const Ice = (function () {
       <div class="mapa-barra">
         <div class="ice-descargas" style="margin-top:0">
           <button type="button" class="ice-btn rojo" id="btnBrigadistas">${svgIcono('descarga')}Descargar listados PDF</button>
-          <span>Un ZIP con <b>un PDF por cada zona que se visita el día elegido</b> abajo (al abrir, hoy). Cada PDF lleva la <b>foto del mapa</b> con la zona y su recorrido numerado (y al lado, ${esc(D.unidad)} con todas las zonas), el <b>listado de sus clientes P1, P2 y P3</b> en orden de visita, con su <b>ÉPICA de brigadistas</b> del mes (calificación y fecha en verde, o en rojo si tuvo NoGeo o foto de foto), las columnas <b>NG</b> y <b>FDF</b> con ⚠️ cuando hubo esa incidencia y <b>✅ si ya se evaluó en ICE</b> en ${esc(D.mes)}, y abajo sus <b>P3 con la semana del mes en que es más probable que los evalúen</b>.</span>
+          <span>Un ZIP con <b>un PDF por cada zona que se visita el día elegido</b> abajo (al abrir, hoy; con «Todas las zonas», las ${num(B.rutas.length)}, cada una con la fecha de su próxima visita). Cada PDF lleva la <b>foto del mapa</b> con la zona y su recorrido numerado (y al lado, ${esc(D.unidad)} con todas las zonas), el <b>listado de sus clientes: primero los P1, luego los P2 y al final los P3</b>, con su <b>ÉPICA de brigadistas</b> del mes (calificación y fecha en verde, o en rojo si tuvo NoGeo o foto de foto), las columnas <b>NG</b> y <b>FDF</b> con ⚠️ cuando hubo esa incidencia y <b>✅ si ya se evaluó en ICE</b> en ${esc(D.mes)}, y abajo sus <b>P3 con la semana del mes en que es más probable que los evalúen</b>.</span>
           <p class="mapa-ayuda descarga-estado" id="btnBrigadistasEstado" role="status" aria-live="polite"></p>
         </div>
         <div class="ice-descargas" style="margin-top:0">
@@ -3289,6 +3301,7 @@ const Ice = (function () {
         <div class="mapa-controles">
           <div class="segmento dias" role="group" aria-label="Día de la semana">
             ${B.dias.map((d, i) => `<button type="button" data-bri-dia="${i}" aria-pressed="${i === Math.max(0, hoyI)}">${esc(d)}${i === hoyI ? ' · hoy' : ''}</button>`).join('')}
+            <button type="button" data-bri-dia="${TODAS_BRI}" aria-pressed="false" title="Todas las zonas con su recorrido, les toque o no el día elegido">Todas las zonas</button>
           </div>
           <div class="chips" aria-label="Simbología">
             ${[1, 2, 3].map(p => `<span class="chip" style="cursor:default"><span class="punto-prio p${p}" aria-hidden="true"></span>${PRIO[p].corto}</span>`).join('')}
@@ -3317,7 +3330,7 @@ const Ice = (function () {
       setTimeout(async () => {
         try {
           const h = await zipBrigadistas(vistaBri.dia(), t => { estado.textContent = t; });
-          estado.textContent = `ZIP listo: ${plural(h.pdfs, 'PDF', 'PDF')}, uno por zona del ${h.dia} (${plural(h.hojas, 'hoja')})${h.fotos < h.pdfs ? `; ${h.fotos ? `${plural(h.pdfs - h.fotos, 'PDF salió', 'PDF salieron')}` : 'salieron'} sin la foto del mapa (no se pudo dibujar)` : ', cada uno con la foto del mapa'}.`;
+          estado.textContent = `ZIP listo: ${plural(h.pdfs, 'PDF', 'PDF')}, uno por zona ${h.dia === 'todas las zonas' ? '(todas, cada una con su próxima visita)' : `del ${h.dia}`} (${plural(h.hojas, 'hoja')})${h.fotos < h.pdfs ? `; ${h.fotos ? `${plural(h.pdfs - h.fotos, 'PDF salió', 'PDF salieron')}` : 'salieron'} sin la foto del mapa (no se pudo dibujar)` : ', cada uno con la foto del mapa'}.`;
         } catch (e) {
           console.error(e);
           estado.textContent = 'No se pudieron generar los PDF.';
@@ -3392,13 +3405,13 @@ const Ice = (function () {
     const B = D.brigadistas, R = B.rutas;
     const ev = r => r.clientes.filter(evaluadoBri).length;
     const suma = f => R.reduce((s, r) => s + f(r), 0);
-    const delDia = R.filter(r => r.dias.includes(dia));
+    const delDia = R.filter(r => activaBri(r, dia));
     $('briTabla').innerHTML = `<div class="tabla-scroll"><table class="ice-tabla tabla-bri">
         <thead><tr><th>Zona (persona)</th><th>Días</th>${[1, 2, 3].map(p => `<th>${PRIO[p].corto}</th>`).join('')}<th>Total</th><th title="Ya evaluados en ICE en ${esc(D.mes)}">✅ ICE ${esc(mesCortoBri())}</th></tr></thead>
-        <tbody>${R.map(r => `<tr${r.dias.includes(dia) ? ' class="bri-hoy"' : ''}><th scope="row" class="bri-izq"><span class="ruta-sw" style="background:${colorBri(r)}" aria-hidden="true"></span>${esc(r.nombre)}${r.papel ? ` <span class="muted">(${esc(r.papel.toLowerCase())})</span>` : ''}</th><td class="bri-izq">${esc(r.dias_texto)}</td>${r.prioridades.map(n => `<td>${num(n)}</td>`).join('')}<td class="mix-total">${num(r.clientes.length)}</td><td>${num(ev(r))}</td></tr>`).join('')}</tbody>
+        <tbody>${R.map(r => `<tr${dia !== TODAS_BRI && r.dias.includes(dia) ? ' class="bri-hoy"' : ''}><th scope="row" class="bri-izq"><span class="ruta-sw" style="background:${colorBri(r)}" aria-hidden="true"></span>${esc(r.nombre)}${r.papel ? ` <span class="muted">(${esc(r.papel.toLowerCase())})</span>` : ''}</th><td class="bri-izq">${esc(r.dias_texto)}</td>${r.prioridades.map(n => `<td>${num(n)}</td>`).join('')}<td class="mix-total">${num(r.clientes.length)}</td><td>${num(ev(r))}</td></tr>`).join('')}</tbody>
         <tfoot><tr><th scope="row">Total</th><td></td>${[0, 1, 2].map(i => `<td>${num(suma(r => r.prioridades[i]))}</td>`).join('')}<td>${num(suma(r => r.clientes.length))}</td><td>${num(suma(ev))}</td></tr></tfoot>
       </table></div>
-      <p class="ice-nota">Resaltadas: las zonas que se visitan ${esc(losDias(B.dias[dia]))} (${plural(delDia.length, 'zona')}, ${plural(delDia.reduce((s, r) => s + r.clientes.length, 0), 'cliente')}).</p>`;
+      ${dia === TODAS_BRI ? '' : `<p class="ice-nota">Resaltadas: las zonas que se visitan ${esc(losDias(B.dias[dia]))} (${plural(delDia.length, 'zona')}, ${plural(delDia.reduce((s, r) => s + r.clientes.length, 0), 'cliente')}).</p>`}`;
   }
 
   // Mapa: todas las zonas; las del día elegido resaltadas (color de su persona, con su nombre) con su
@@ -3432,18 +3445,20 @@ const Ice = (function () {
 
     function estilo() {
       R.forEach((r, i) => {
-        const activa = r.dias.includes(dia), c = colorBri(r);
+        const activa = activaBri(r, dia), c = colorBri(r);
         formas[i].setStyle(activa
           ? { color: c, weight: sel === i ? 4 : 2.5, opacity: 0.95, fillColor: c, fillOpacity: sel === i ? 0.24 : 0.15, dashArray: null }
           : { color: '#8A8A8A', weight: 1.2, opacity: 0.75, fillColor: '#8A8A8A', fillOpacity: 0.04, dashArray: '4 4' });
       });
-      R.forEach((r, i) => { if (r.dias.includes(dia)) formas[i].bringToFront(); });
+      R.forEach((r, i) => { if (activaBri(r, dia)) formas[i].bringToFront(); });
       capaEtq.clearLayers();
       R.forEach(r => {
         const c = centroBri(r);
-        if (!r.dias.includes(dia) || !c) return;
+        if (!activaBri(r, dia) || !c) return;
+        // Con todas las zonas, también sus días (cada persona tiene varias)
+        const texto = dia === TODAS_BRI ? `${r.nombre} · ${diasCortosBri(r)}` : r.nombre;
         L.marker(c, { interactive: false, keyboard: false, zIndexOffset: -1000,
-          icon: L.divIcon({ className: 'ruta-etiqueta bri-etiqueta', html: `<span style="background:${colorBri(r)};color:${Graficas.tintaSobre(colorBri(r))}">${esc(r.nombre)}</span>`, iconSize: null }) })
+          icon: L.divIcon({ className: 'ruta-etiqueta bri-etiqueta', html: `<span style="background:${colorBri(r)};color:${Graficas.tintaSobre(colorBri(r))}">${esc(texto)}</span>`, iconSize: null }) })
           .addTo(capaEtq);
       });
     }
@@ -3452,7 +3467,7 @@ const Ice = (function () {
       capaDia.clearLayers();
       capaNum.clearLayers();
       estilo();
-      const activas = R.map((r, i) => ({ r, i })).filter(x => x.r.dias.includes(dia));
+      const activas = R.map((r, i) => ({ r, i })).filter(x => activaBri(x.r, dia));
       const marcadores = [], puntos = [];
       activas.forEach(({ r, i }) => {
         const lista = r.clientes;
@@ -3478,7 +3493,10 @@ const Ice = (function () {
       toqueCercano(mapaB, marcadores);
       const n = activas.reduce((s, x) => s + x.r.clientes.length, 0);
       const nev = activas.reduce((s, x) => s + x.r.clientes.filter(evaluadoBri).length, 0);
-      $('briResumen').innerHTML = `<b>${esc(B.dias[dia])} ${esc(textoFechaBri(dia))}</b>: ${plural(activas.length, 'zona')} en recorrido, ${plural(n, 'cliente')} P1, P2 y P3 (${num(nev)} ✅ ya ${nev === 1 ? 'evaluado' : 'evaluados'} en ICE en ${esc(D.mes)}). Las zonas de los demás días van en gris. Elige una zona de la lista para ver su orden de visita y su listado.`;
+      const evaluados = `(${num(nev)} ✅ ya ${nev === 1 ? 'evaluado' : 'evaluados'} en ICE en ${esc(D.mes)})`;
+      $('briResumen').innerHTML = dia === TODAS_BRI
+        ? `<b>Todas las zonas</b>: ${plural(activas.length, 'zona')} con su recorrido, les toque o no el mismo día, ${plural(n, 'cliente')} P1, P2 y P3 ${evaluados}. Cada etiqueta dice la persona y sus días. Elige una zona de la lista para ver su orden de visita y su listado.`
+        : `<b>${esc(B.dias[dia])} ${esc(textoFechaBri(dia))}</b>: ${plural(activas.length, 'zona')} en recorrido, ${plural(n, 'cliente')} P1, P2 y P3 ${evaluados}. Las zonas de los demás días van en gris. Elige una zona de la lista para ver su orden de visita y su listado.`;
       $('briLista').innerHTML = activas.length ? activas.map(({ r, i }) => {
         const lista = r.clientes, ev = lista.filter(evaluadoBri).length;
         return `<li><button type="button" class="ruta-item" data-i="${i}" aria-current="${sel === i}">
@@ -3486,12 +3504,13 @@ const Ice = (function () {
           <span class="ruta-cod">${esc(r.nombre)}</span>
           <span class="ruta-conteo">${num(lista.length)}</span>
           <span class="ruta-info">${esc(r.dias_texto)}${r.papel ? ` · ${esc(r.papel.toLowerCase())}` : ''} · P1 ${num(r.prioridades[0])} · P2 ${num(r.prioridades[1])} · P3 ${num(r.prioridades[2])} · ✅ ${num(ev)}${lista.length > 1 ? ` · ${metrosTexto(largoBri(lista))}` : ''}</span></button></li>`;
-      }).join('') : `<li class="muted">Ninguna zona se visita ${esc(losDias(B.dias[dia]))}.</li>`;
+      }).join('') : `<li class="muted">Ninguna zona se visita ${dia === TODAS_BRI ? 'ningún día' : esc(losDias(B.dias[dia]))}.</li>`;
       document.querySelectorAll('#briLista .ruta-item').forEach(b => b.addEventListener('click', () => elegir(+b.dataset.i)));
       detalle();
       tablaBri(dia);
       // El botón de descarga dice de qué día son los listados
-      $('btnBrigadistas').innerHTML = `${svgIcono('descarga')}Descargar listados PDF del ${esc(B.dias[dia].toLowerCase())} ${esc(fechaCorta(fechaBri(dia)))}`;
+      $('btnBrigadistas').innerHTML = dia === TODAS_BRI ? `${svgIcono('descarga')}Descargar listados PDF de todas las zonas`
+        : `${svgIcono('descarga')}Descargar listados PDF del ${esc(B.dias[dia].toLowerCase())} ${esc(fechaCorta(fechaBri(dia)))}`;
       $('btnBrigadistas').disabled = !activas.length;
     }
 
@@ -3501,25 +3520,27 @@ const Ice = (function () {
       pintar();
     }
 
-    // Listado de la zona elegida (lo mismo que su PDF): sus clientes en orden de visita y sus P3 con su semana
+    // Listado de la zona elegida (lo mismo que su PDF): sus clientes (primero P1, luego P2 y al final P3)
+    // y sus P3 con su semana
     function detalle() {
       const cont = $('briDetalle');
       if (sel == null) { cont.innerHTML = '<p class="muted">Elige una zona de la lista para ver su recorrido en orden de visita y su listado.</p>'; return; }
-      const r = R[sel], lista = r.clientes.map((c, k) => ({ c, k: k + 1 })), p3 = p3Bri(r);
-      const fecha = fechaBri(dia), f = partes(fecha), sHoy = semanaDe(f.d), rangos = rangosSemanaBri(fecha);
+      const r = R[sel], lista = ordenTipoBri(r), p3 = p3Bri(r), { d, fecha } = diaFechaBri(r, dia);
+      const f = partes(fecha), sHoy = semanaDe(f.d), rangos = rangosSemanaBri(fecha);
       const celdaT = t => `<td class="izq${t.negrita ? ' negrita' : ''}">${esc(t.texto)}</td>`;
       const thIce = `<th title="Ya evaluado en ICE en ${esc(D.mes)}">ICE ${esc(mesCortoBri())}</th>`;
       cont.innerHTML = `<div class="ruta-detalle-cab"><div>
-          <h3>${esc(r.nombre)} · ${esc(B.dias[dia])} ${esc(textoFechaBri(dia))}</h3>
-          <p>${esc(papelBri(r))} · zona de ${esc(r.dias_texto.toLowerCase())} · ${esc(jefaturasBri(r))} · ${plural(lista.length, 'cliente')} en orden de visita${lista.length > 1 ? ` · recorrido de unos ${metrosTexto(largoBri(r.clientes))} en línea recta de uno a otro` : ''}</p></div></div>
+          <h3>${esc(r.nombre)} · ${esc(B.dias[d])} ${esc(textoFechaBri(d))}</h3>
+          <p>${esc(papelBri(r))} · zona de ${esc(r.dias_texto.toLowerCase())} · ${esc(jefaturasBri(r))} · ${plural(lista.length, 'cliente')}${lista.length > 1 ? ` · recorrido de unos ${metrosTexto(largoBri(r.clientes))} en línea recta de uno a otro` : ''}</p></div></div>
         <h4 class="bri-sub">Clientes P1, P2 y P3 · ${num(lista.length)}</h4>
+        <p class="ice-nota">Primero los P1, luego los P2 y al final los P3. # = su número en el recorrido (el de los puntos del mapa y de la foto del PDF).</p>
         <div class="tabla-scroll"><table class="ice-tabla">
           <thead><tr><th class="izq">#</th><th class="izq">Tipo</th><th class="izq">SAP</th><th class="izq">Cliente</th><th class="izq">Dirección</th><th class="izq">Último ICE</th><th class="izq">Más le quitó</th><th class="izq">ÉPICA</th><th>NG</th><th>FDF</th>${thIce}</tr></thead>
           <tbody>${lista.length ? lista.map(({ c, k }) => { const t = tipoBri(c); return `<tr><td class="izq">${k}</td><td class="izq">${PRIO[t] && t ? `<span class="prio ${PRIO[t].clase}">${PRIO[t].corto}</span>` : '—'}</td><td class="izq">${esc(c[0])}</td><td class="izq">${esc(nombreBri(c))}</td><td class="izq">${esc(direccionBri(c))}</td>${celdaT(iceBri(c))}${celdaT(peorBri(c))}${celdasEpicaHtml(epicaBri(c))}${celdaEvaluadoHtml(c)}</tr>`; }).join('')
             : '<tr><td class="izq muted" colspan="11">Ningún cliente P1, P2 ni P3 en esta zona.</td></tr>'}</tbody>
         </table></div>
         <h4 class="bri-sub">Clientes P3: semana en que es más probable que los evalúen · ${num(p3.length)}</h4>
-        <p class="ice-nota">Semana del mes en que más veces lo ha evaluado el auditor (si hay empate, la de su visita más reciente). El ${esc(B.dias[dia].toLowerCase())} ${f.d} de ${esc(MESES[f.m - 1])} es semana ${sHoy}: esos van en negritas. # = su lugar en el listado de arriba.</p>
+        <p class="ice-nota">Semana del mes en que más veces lo ha evaluado el auditor (si hay empate, la de su visita más reciente). El ${esc(B.dias[d].toLowerCase())} ${f.d} de ${esc(MESES[f.m - 1])} es semana ${sHoy}: esos van en negritas. # = su número en el recorrido.</p>
         <div class="tabla-scroll"><table class="ice-tabla">
           <thead><tr><th class="izq">#</th><th class="izq">SAP</th><th class="izq">Cliente</th><th class="izq">Semana más evaluada</th>${thIce}</tr></thead>
           <tbody>${p3.length ? p3.map(({ c, k, s }) => `<tr${s === sHoy ? ' class="negrita"' : ''}><td class="izq">${k}</td><td class="izq">${esc(c[0])}</td><td class="izq">${esc(nombreBri(c))}</td><td class="izq">${s ? `${s} (días ${rangos[s]})` : 'Sin fecha'}</td>${celdaEvaluadoHtml(c)}</tr>`).join('')
@@ -3530,7 +3551,7 @@ const Ice = (function () {
     document.querySelectorAll('#p-brigadistas [data-bri-dia]').forEach(b => b.addEventListener('click', () => {
       document.querySelectorAll('#p-brigadistas [data-bri-dia]').forEach(x => x.setAttribute('aria-pressed', x === b));
       dia = +b.dataset.briDia;
-      if (sel != null && !R[sel].dias.includes(dia)) sel = null;
+      if (sel != null && !activaBri(R[sel], dia)) sel = null;
       $('btnBrigadistasEstado').textContent = '';
       pintar();
     }));
@@ -3804,7 +3825,7 @@ const Ice = (function () {
     if (sigue) { ctx.y = 80; return; }
     const ev = r.clientes.filter(evaluadoBri).length, [p1, p2, p3] = r.prioridades;
     const texto = r.clientes.length
-      ? `Tus clientes P1, P2 y P3 de ${D.mes} en tu zona (polígono «${r.mymaps}» del mapa ICE): P1 ${num(p1)} · P2 ${num(p2)} · P3 ${num(p3)}. Es el mismo listado ${r.dias.map(x => losDias(B.dias[x] || DIAS[(x + 1) % 7])).join(' y ')}. # = orden de visita (el recorrido del mapa). ` +
+      ? `Tus clientes P1, P2 y P3 de ${D.mes} en tu zona (polígono «${r.mymaps}» del mapa ICE): P1 ${num(p1)} · P2 ${num(p2)} · P3 ${num(p3)}. Es el mismo listado ${r.dias.map(x => losDias(B.dias[x] || DIAS[(x + 1) % 7])).join(' y ')}. Van primero los P1, luego los P2 y al final los P3; # = su número en el recorrido del mapa (orden de visita). ` +
         (ev ? `${plural(ev, 'cliente ya está evaluado', 'clientes ya están evaluados')} en ICE en ${D.mes} (palomita verde en la columna ICE ${mesCortoBri().toUpperCase()}): ${ev === 1 ? 'sigue' : 'siguen'} en el listado.` : `Ninguno se ha evaluado en ICE en ${D.mes} todavía.`)
       : `Sin clientes P1, P2 ni P3 de ${D.mes} en tu zona.`;
     let y = 88;
@@ -3830,7 +3851,7 @@ const Ice = (function () {
     const lista = p3Bri(r);
     if (!lista.length) return;
     const { doc } = ctx, ancho = doc.W - 2 * PDF_M, f = partes(ctx.fecha), sHoy = semanaDe(f.d), rangos = rangosSemanaBri(ctx.fecha);
-    const nota = PDF.renglones(`Semana del mes en que más veces lo ha evaluado el auditor (si hay empate, la de su visita más reciente). El ${DIAS[new Date(f.a, f.m - 1, f.d).getDay()].toLowerCase()} ${f.d} de ${MESES[f.m - 1]} es semana ${sHoy}: esos van en negritas. # = su lugar en el listado de arriba.`, ancho, 7);
+    const nota = PDF.renglones(`Semana del mes en que más veces lo ha evaluado el auditor (si hay empate, la de su visita más reciente). El ${DIAS[new Date(f.a, f.m - 1, f.d).getDay()].toLowerCase()} ${f.d} de ${MESES[f.m - 1]} es semana ${sHoy}: esos van en negritas. # = su número en el recorrido.`, ancho, 7);
     seccionBrigadista(ctx, `CLIENTES P3: SEMANA EN QUE ES MÁS PROBABLE QUE LOS EVALÚEN · ${lista.length}`, nueva, nota.length * 9 + 6);
     nota.forEach((linea, i) => doc.texto(PDF_M, ctx.y + 6 + i * 9, linea, { tam: 7, color: GRIS_OSC }));
     let ty = ctx.y + 6 + (nota.length - 1) * 9 + 6;
@@ -3869,7 +3890,7 @@ const Ice = (function () {
   }
 
   // PDF de una zona con sus clientes el día d (ctx.fecha = la próxima fecha de ese día): la foto del
-  // mapa, el listado de sus P1, P2 y P3 en orden de visita (con su ÉPICA de brigadistas, NG, FDF y ✅
+  // mapa, el listado de sus clientes, primero P1, luego P2 y al final P3 (con su ÉPICA de brigadistas, NG, FDF y ✅
   // si ya se evaluó en ICE en el mes) y abajo sus P3 con la semana en que es más probable que los evalúen
   function pdfBrigadista(r, d, fecha, foto) {
     const B = D.brigadistas, f = partes(fecha);
@@ -3890,17 +3911,19 @@ const Ice = (function () {
     if (foto) fotoPdfBri(ctx, r, foto);
     if (!r.clientes.length) return doc;
     seccionBrigadista(ctx, `CLIENTES P1, P2 Y P3 · ${r.clientes.length}`, nueva);
-    tablaPdf(ctx, columnas, r.clientes.map((c, k) => [k + 1, { tipo: tipoBri(c) }, c[0], c[8] ? { texto: nombreBri(c), negrita: true } : nombreBri(c),
+    tablaPdf(ctx, columnas, ordenTipoBri(r).map(({ c, k }) => [k, { tipo: tipoBri(c) }, c[0], c[8] ? { texto: nombreBri(c), negrita: true } : nombreBri(c),
       direccionBri(c), iceBri(c), peorBri(c), ...epica3(c), evaluadoBri(c) ? { palomita: true } : '']), nueva);
     semanasP3Bri(ctx, r, nueva);
     return doc;
   }
 
-  // ZIP con un PDF por zona que se visita el día d (0 = lunes), con la próxima fecha de ese día
+  // ZIP con un PDF por zona que se visita el día d (0 = lunes), con la próxima fecha de ese día; con
+  // d = TODAS_BRI, todas las zonas, cada una con la fecha de su próxima visita
   async function zipBrigadistas(d, avance) {
-    const B = D.brigadistas, fecha = fechaBri(d), f = partes(fecha);
-    const zonas = B.rutas.filter(r => r.dias.includes(d));
-    const raiz = limpioArchivo(`Brigadistas_${D.unidad}_${B.dias[d]}_${f.d}_${MESES[f.m - 1]}_${f.a}`), entradas = [], usados = new Map();
+    const B = D.brigadistas, todas = d === TODAS_BRI, f = partes(todas ? D.hoy : fechaBri(d));
+    const zonas = B.rutas.filter(r => activaBri(r, d));
+    const raiz = limpioArchivo(todas ? `Brigadistas_${D.unidad}_todas_las_zonas_${f.d}_${MESES[f.m - 1]}_${f.a}`
+      : `Brigadistas_${D.unidad}_${B.dias[d]}_${f.d}_${MESES[f.m - 1]}_${f.a}`), entradas = [], usados = new Map();
     let hojas = 0, fotos = 0;
     for (const [j, r] of zonas.entries()) {
       if (avance) avance(`Generando ${j + 1} de ${zonas.length}: ${r.nombre} (mapa y PDF)...`);
@@ -3910,7 +3933,7 @@ const Ice = (function () {
         try { foto = await fotoBri(r, false); } catch (e2) { console.error(e2); }
       }
       if (foto) fotos++;
-      const doc = pdfBrigadista(r, d, fecha, foto);
+      const z = diaFechaBri(r, d), doc = pdfBrigadista(r, z.d, z.fecha, foto);
       hojas += doc.paginas.length;
       let nombre = limpioArchivo(`${r.nombre}_${r.dias_texto}`);
       const k = (usados.get(nombre) || 0) + 1;
@@ -3919,7 +3942,7 @@ const Ice = (function () {
       entradas.push({ nombre: `${raiz}/${nombre}.pdf`, datos: new Uint8Array(await doc.blob().arrayBuffer()) });
     }
     Archivos.descargar(await Archivos.zip(entradas), `${raiz}.zip`);
-    return { pdfs: entradas.length, hojas, fotos, dia: `${B.dias[d].toLowerCase()} ${f.d} de ${MESES[f.m - 1]}` };
+    return { pdfs: entradas.length, hojas, fotos, dia: todas ? 'todas las zonas' : `${B.dias[d].toLowerCase()} ${f.d} de ${MESES[f.m - 1]}` };
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar);
