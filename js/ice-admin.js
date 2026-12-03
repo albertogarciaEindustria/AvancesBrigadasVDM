@@ -249,11 +249,16 @@ const IceAdmin = (function () {
       ${tablaRanking(An.ranking, canal, k)}
       <div class="rk-grafica" id="admIntegral${k}" aria-live="polite"><p class="muted">${TACTIL ? 'Toca' : 'Haz clic en'} una unidad del ranking para ver la gráfica de su trabajo.</p></div>
       <h3 class="adm-sub">ANOVA de un factor · grupos = unidades operativas · ${esc(canal)}, ${esc(P.nombre)}</h3>
-      ${htmlAnova(An, canal)}`;
+      ${htmlAnova(An, canal)}
+      <h3 class="adm-sub">Por tamaño de cliente · todas las unidades · ${esc(P.nombre)}</h3>
+      <p class="adm-nota">Clientes chicos, medianos y grandes de ${esc(canal)} de todas las unidades juntas (el tamaño con que el auditor calificó cada evaluación): cómo califica cada tamaño y qué submétrica le quita más puntos a cada uno. Lo de cada unidad está en sus pestañas On Premise y Home Market.</p>
+      <div id="admTam${k}"></div>`;
     alElegir(`admVer${k}`, v => { estado.ver[canal] = v; graficasVer(k); });
     alElegir(`admEvol${k}`, v => { estado.evol = v; graficaEvolucion(k); });
     graficaEvolucion(k);
     graficasVer(k);
+    Ice.util.pintarTamanos($(`admTam${k}`), An.tamanos, { nombre: canal, periodo: P.nombre, id: `admTam${k}`,
+                                                          metricas: D.metricas, alfa: D.alfa });
     cont.querySelectorAll('tr[data-rk]').forEach(tr => {
       const elegir = () => {
         cont.querySelectorAll('tr[data-rk]').forEach(x => x.classList.toggle('rk-sel', x === tr));

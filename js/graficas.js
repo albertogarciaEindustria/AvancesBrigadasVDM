@@ -448,6 +448,46 @@ const Graficas = (function () {
     });
   }
 
+  // ── Barras horizontales agrupadas: un renglón por categoría, una barra por serie ──
+  // op = { titulo, categorias: [texto], series: [{ nombre, color, valores: [número|null] }],
+  //        cortas? (nombres cortos de las categorías si no cabe la etiqueta),
+  //        max?, anchoEtiqueta?, margenDerecho?, altoBarra?, texto?(v, k, i), destacar?(k, i),
+  //        tip?(i) }. Cada barra lleva su valor al final (en negritas si destacar(k, i)); el
+  //        tip es del renglón completo.
+  function barrasAgrupadas(cont, op) {
+    montar(cont, (c, W, T) => {
+      leyenda(c, op.series.map(s => ({ nombre: s.nombre, color: s.color })));
+      const ns = op.series.length, bh = op.altoBarra || 10, sep = 2, pad = 10;
+      const fila = ns * bh + (ns - 1) * sep + 2 * pad;
+      const eti = Math.min(op.anchoEtiqueta || 170, W * 0.38);
+      // Con poco ancho, los nombres cortos (op.cortas) para que no se corten
+      const cats = op.cortas && eti < (op.anchoEtiqueta || 170) ? op.cortas : op.categorias;
+      const m = { l: eti + 10, r: op.margenDerecho || 70, t: 2, b: 2 };
+      const H = m.t + m.b + op.categorias.length * fila;
+      const svg = svgBase(c, W, H, op.titulo);
+      const max = op.max || Math.max(1e-9, ...op.series.flatMap(s => s.valores.filter(v => v != null)));
+      const x = escala(0, max, m.l, W - m.r);
+      cats.forEach((cat, i) => {
+        const y0 = m.t + i * fila;
+        if (i) el('line', { x1: 0, x2: W, y1: y0, y2: y0, stroke: T.grid, 'stroke-width': 1, 'pointer-events': 'none' }, svg);
+        texto(svg, m.l - 10, y0 + fila / 2 + 4, cat, { 'text-anchor': 'end', fill: T.tinta, 'font-size': 12, 'font-weight': 600 });
+        op.series.forEach((s, k) => {
+          const v = s.valores[i], yb = y0 + pad + k * (bh + sep);
+          if (v != null && v > 0) {
+            el('path', { d: barraH(m.l, Math.max(m.l + 1, x(Math.min(max, v))), yb, bh, 3), fill: s.color, 'pointer-events': 'none' }, svg);
+          }
+          const t = op.texto ? op.texto(v, k, i) : v == null ? '—' : num(v, 1);
+          const fuerte = op.destacar && op.destacar(k, i);
+          texto(svg, (v != null && v > 0 ? x(Math.min(max, v)) : m.l) + 5, yb + bh - 1, t,
+                { fill: fuerte ? T.tinta : T.tinta2, 'font-size': 10.5, 'font-weight': fuerte ? 700 : 400, class: 'g-num' });
+        });
+        const hit = el('rect', { x: 0, y: y0, width: W, height: fila, fill: 'transparent' }, svg);
+        if (op.tip) conTip(hit, op.tip(i));
+      });
+      el('line', { x1: m.l, x2: m.l, y1: m.t, y2: H - m.b, stroke: T.eje, 'stroke-width': 1 }, svg);
+    });
+  }
+
   // ── Barras 100% apiladas (ordinal) ────────────────────────────────────
   function barras100(cont, op) {
     montar(cont, (c, W, T) => {
@@ -584,7 +624,7 @@ const Graficas = (function () {
     return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.32 ? '#111' : '#fff';
   }
 
-  return { violin, lineas, columnasApiladas, barras, barras100, dispersion, histograma,
+  return { violin, lineas, columnasApiladas, barras, barrasAgrupadas, barras100, dispersion, histograma,
            colorDivergente, tintaSobre, Tip, conTip, marcaSvg, compacto,
            // Piezas para armar otras gráficas con el mismo estilo (js/ice.js)
            aux: { el, texto, montar, escala, ticks, ejeY, svgBase, barraV, leyenda, lineaObjetivo } };

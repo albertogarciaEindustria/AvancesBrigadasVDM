@@ -432,6 +432,7 @@ const Ice = (function () {
       ${seccionRanking(C, nombre, k)}
       ${seccion('Promedio y clientes evaluados por día', 'Arriba, el promedio ICE de las encuestas de cada día; abajo, cuántas evaluaciones hubo ese día. La línea punteada es el promedio del mes.', `<div class="grafica" id="gDia${k}"></div>`)}
       ${seccionDesglose(canal, C, nombre, k)}
+      ${seccionTamanos(C, nombre, k)}
       ${tiposCliente(false)}`;
 
     if (valores.length) {
@@ -449,6 +450,7 @@ const Ice = (function () {
     if ($(`gMeses${k}`)) graficaMeses($(`gMeses${k}`), C.historico, E);
     if ($(`gPerd${k}`)) graficaPerdidos($(`gPerd${k}`), canal, nombre);
     activarRanking($('p-' + id), C, nombre, k);
+    activarTamanos(C, nombre, k);
   }
 
   // Dos paneles con el mismo eje de días: promedio (línea) y evaluaciones (barras)
@@ -876,6 +878,118 @@ const Ice = (function () {
       filas: filas.map((x, j) => ({ etiqueta: x.m.nombre, valor: x.p, color: j === 0 ? ROJO : NEGRO, texto: `−${num(x.p, 1)} pts`,
                                     tip: `<b>${esc(x.m.nombre)} · ${esc(nombre)}</b><br>Promedio ${num(x.v, 1)}% · quita ${num(x.p, 1)} puntos en promedio` })),
     });
+  }
+
+  // ── Calificación por tamaño de cliente (Chico, Mediano, Grande) ───────
+  // Pestañas On Premise y Home Market de la unidad (con sus botones de periodo) y pestañas de
+  // canal del administrador (ice-admin.js, con Ice.util.pintarTamanos). Datos de
+  // admin_ice.por_tamano: {grupos: [{tamano, n, clientes, promedio, mediana, valores, perdido[],
+  // cumplimiento[]}], sin_tamano, prueba: {kruskal, pares}}. Los tamaños son ordenados: una
+  // escala de rojo de claro a oscuro (validada con el script de la guía de gráficas), la misma
+  // en el violín y en las barras.
+  const TAMANOS = { Chico: { nombre: 'Chicos', color: '#F06A6A' }, Mediano: { nombre: 'Medianos', color: '#D40000' },
+                    Grande: { nombre: 'Grandes', color: '#850000' } };
+  const CORTO_METRICA = { precio: 'Com. de precios', plataformas: 'Act. plataformas' };
+  const ALFA_TAMANOS = 0.05;
+
+  function seccionTamanos(C, nombre, k) {
+    if (!C.tamanos || !C.tamanos.length) return '';
+    const P = C.tamanos, ini = (P.find(p => p.datos) || P[0]).id;
+    return seccion(`Calificación por tamaño de cliente · ${nombre}`,
+      `Clientes chicos, medianos y grandes de ${esc(nombre)} (el tamaño con que el auditor calificó cada evaluación): cómo califica cada tamaño y qué submétrica le quita más puntos a cada uno. Elige el periodo.`,
+      `<div class="segmento tam-periodos" id="tamPer${k}" role="group" aria-label="Periodo">${P.map(p =>
+        `<button type="button" data-p="${esc(p.id)}" aria-pressed="${p.id === ini}">${esc(p.nombre)}</button>`).join('')}</div>
+       <div id="tam${k}"></div>`);
+  }
+
+  function activarTamanos(C, nombre, k) {
+    if (!C.tamanos || !C.tamanos.length) return;
+    const grupo = $(`tamPer${k}`);
+    const pintar = id => {
+      const p = C.tamanos.find(x => x.id === id);
+      pintarTamanos($(`tam${k}`), p.datos, { nombre, periodo: p.nombre, id: `tam${k}` });
+    };
+    grupo.addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (!b || b.getAttribute('aria-pressed') === 'true') return;
+      grupo.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+      pintar(b.dataset.p);
+    });
+    pintar(grupo.querySelector('[aria-pressed="true"]').dataset.p);
+  }
+
+  // op = { nombre (canal), periodo, id (prefijo de los elementos), metricas?, alfa? }
+  function pintarTamanos(cont, T, op) {
+    const mets = op.metricas || D.metricas, alfa = op.alfa || ALFA_TAMANOS, id = op.id;
+    if (!T || !T.grupos.length) {
+      cont.innerHTML = `<p class="muted tam-vacio">No hay evaluaciones de ${esc(op.nombre)} con tamaño de cliente en ${esc(op.periodo)}.</p>`;
+      return;
+    }
+    const G = T.grupos.map(g => ({ ...g, ...TAMANOS[g.tamano] }));
+    // Submétrica que más le quita a cada tamaño
+    const mayor = G.map(g => g.perdido.reduce((a, v, i) => (v != null && v > 0 && (a == null || v > g.perdido[a]) ? i : a), null));
+    cont.innerHTML = `
+      <div class="ice-dos tam-graficas">
+        <figure><figcaption>Calificación ICE de cada tamaño</figcaption><div class="g-scroll"><div class="grafica" id="${id}V"></div></div>
+          <p class="mapa-ayuda" id="${id}VN"></p></figure>
+        <figure><figcaption>Puntos que quita cada submétrica, por tamaño</figcaption><div class="grafica" id="${id}B"></div>
+          <p class="mapa-ayuda">Puntos que se pierden en promedio por evaluación en cada submétrica; en negritas, la que más le quita a cada tamaño. ${TACTIL ? 'Toca' : 'Pasa el cursor sobre'} una submétrica para ver su cumplimiento.</p></figure>
+      </div>
+      <div class="ice-nota tam-palabras">${palabrasTamanos(G, T, mets, mayor, alfa)}</div>`;
+
+    // Violín: solo los tamaños con MIN_VIOLIN evaluaciones o más
+    const con = G.filter(g => g.valores.length >= MIN_VIOLIN), pocos = G.filter(g => g.valores.length < MIN_VIOLIN);
+    if (con.length) {
+      const todos = G.flatMap(g => g.valores), prom = todos.reduce((a, b) => a + b, 0) / todos.length;
+      const piso = Math.max(0, Math.floor((Math.min(...todos) - 5) / 10) * 10), techo = Math.max(110, Math.ceil(Math.max(...todos) / 5) * 5);
+      Graficas.violin($(`${id}V`), {
+        dominio: [piso, techo], alto: 380, minAncho: con.length * 96 + 40,
+        titulo: `Calificaciones ICE de ${op.nombre} por tamaño de cliente, ${op.periodo}`,
+        series: con.map(g => ({ nombre: g.nombre, valores: g.valores, color: g.color })),
+        objetivo: { valor: prom, etiqueta: `Todos ${dec1(prom)}` },
+      });
+    } else {
+      $(`${id}V`).innerHTML = `<p class="muted">Ningún tamaño tiene ${MIN_VIOLIN} o más evaluaciones.</p>`;
+    }
+    $(`${id}VN`).textContent = pocos.length ? `Con menos de ${MIN_VIOLIN} evaluaciones (sin violín): ${pocos.map(g => `${g.nombre} (${g.valores.length})`).join(', ')}.` : '';
+
+    // Barras: un renglón por submétrica (de la que más quita a la que menos) y una barra por tamaño
+    const idx = mets.map((m, i) => i).filter(i => G.some(g => g.perdido[i] != null))
+      .sort((a, b) => Math.max(...G.map(g => g.perdido[b] || 0)) - Math.max(...G.map(g => g.perdido[a] || 0)));
+    if (!idx.length) { $(`${id}B`).innerHTML = '<p class="muted">Sin submétricas en el periodo.</p>'; return; }
+    Graficas.barrasAgrupadas($(`${id}B`), {
+      titulo: `Puntos que quita cada submétrica a los clientes chicos, medianos y grandes de ${op.nombre}, ${op.periodo}`,
+      categorias: idx.map(i => mets[i].nombre), cortas: idx.map(i => CORTO_METRICA[mets[i].id] || mets[i].nombre),
+      series: G.map(g => ({ nombre: g.nombre, color: g.color, valores: idx.map(i => g.perdido[i]) })),
+      texto: v => v == null ? '—' : `−${num(v, 1)}`,
+      destacar: (k, j) => mayor[k] === idx[j],
+      tip: j => `<b>${esc(mets[idx[j]].nombre)}</b><table class="tip-tabla">${G.map(g =>
+        `<tr><td><i class="tip-sw" style="background:${g.color}"></i>${esc(g.nombre)}</td><td>${g.perdido[idx[j]] == null ? '—' : `−${num(g.perdido[idx[j]], 1)} pts`}</td>
+          <td>${g.cumplimiento[idx[j]] == null ? '' : `${num(g.cumplimiento[idx[j]], 1)}% de cumplimiento`}</td></tr>`).join('')}</table>`,
+    });
+  }
+
+  // En palabras: promedio y lo que más le quita a cada tamaño, y si el tamaño cambia la calificación
+  function palabrasTamanos(G, T, mets, mayor, alfa) {
+    const valorP = p => p < 0.001 ? '< 0.001' : `= ${num(p, 3)}`;
+    const tamanos = G.map((g, k) => `<b>${esc(g.nombre)}</b>: promedio <b>${dec1(g.promedio)}</b> (${plural(g.n, 'evaluación', 'evaluaciones')})${
+      mayor[k] != null ? `; lo que más le quita es <b>${esc(mets[mayor[k]].nombre)}</b> (−${num(g.perdido[mayor[k]], 1)} puntos)` : ''}.`);
+    const K = T.prueba && T.prueba.kruskal;
+    let relacion;
+    if (!K || K.p == null) {
+      relacion = 'Con tan pocas evaluaciones no se puede saber si el tamaño cambia la calificación.';
+    } else if (K.p < alfa) {
+      const pares = T.prueba.pares.filter(x => x.p_dunn_holm != null && x.p_dunn_holm < alfa).map(x => {
+        const [alto, bajo, d] = x.dif >= 0 ? [x.a, x.b, x.dif] : [x.b, x.a, -x.dif];
+        return `los ${TAMANOS[alto].nombre.toLowerCase()} califican ${num(d, 1)} puntos más que los ${TAMANOS[bajo].nombre.toLowerCase()}`;
+      });
+      relacion = `<b>Sí hay relación</b>: la calificación cambia con el tamaño del cliente (Kruskal-Wallis, p ${valorP(K.p)})${
+        pares.length ? `; ${pares.join('; ')} (prueba de Dunn con corrección de Holm)` : ''}.`;
+    } else {
+      relacion = `<b>No se ve una relación clara</b> entre el tamaño y la calificación (Kruskal-Wallis, p ${valorP(K.p)}): las diferencias entre los promedios pueden ser azar.`;
+    }
+    const sin = T.sin_tamano ? ` ${plural(T.sin_tamano, 'evaluación', 'evaluaciones')} sin tamaño en el reporte no ${T.sin_tamano === 1 ? 'entra' : 'entran'}.` : '';
+    return `<p>${tamanos.join(' ')}</p><p>${relacion}${sin}</p>`;
   }
 
   // ── Mix ───────────────────────────────────────────────────────────────
@@ -2409,9 +2523,10 @@ const Ice = (function () {
 
   // ── Farmers: vistas Recorridos y Zona y cercanos ──────────────────────
   // Recorridos = crearVistaRuta('farmers'). Zona y cercanos = crearVistaCercanos():
-  // por cada día de la semana, la zona del recorrido de cada farmer (polígono de sus
-  // clientes del día más un margen) y los clientes P1/P2 sin frecuencia Farmer que
-  // caen en ella (farmers_semana.dias[].zonas, _zonas_farmers en publica_ice.py).
+  // por cada día de la semana, la zona de trabajo de cada farmer (polígono de su recorrido
+  // del día y sus cercanos) y sus cercanos: 4 P1 y 4 P2 libres ese día (sin preventa,
+  // brigadistas ni otro farmer) y los P3 de la semana que caen en la zona
+  // (farmers_semana.dias[].zonas, _zonas_farmers en publica_ice.py).
   let farmersSub = 'recorridos';
 
   // Botón de canal de Farmers: null = todos los canales; si no, el índice del canal en
@@ -2518,7 +2633,7 @@ const Ice = (function () {
           <span class="poli-rutas-tit">${esc(V.listaDias)}:</span>
           ${S.dias.map((d, i) => `<button type="button" class="ice-btn sec" data-pdf-dia="${i}">${svgIcono('imprimir')}${esc(d.dia)}${d.hoy ? ' · hoy' : d.dia === M.dia ? ' · mañana' : ''}</button>`).join('')}
         </div>
-        <p class="mapa-ayuda">Para cada farmer y cada día se arma la <b>zona de su recorrido</b>: el polígono que encierra a sus clientes de ese día (frecuencia Farmer) más un margen alrededor. A cada farmer se le buscan <b>${num(K.objetivo)} clientes prioridad 1, 2 y 3 que no tienen frecuencia Farmer</b>, aún no tienen ICE en ${esc(D.mes)} y <b>ese día no los visita la preventa (su frecuencia) ni un brigadista (su listado del día)</b> (◆ en el mapa), y el margen <b>se agranda o se achica lo justo para abarcarlos</b>: nunca menos de ${num(K.margen_min)} m ni más de ${num(K.margen_max)} m (si ni así llega a ${num(K.objetivo)}, se queda con los que haya). Se reparten de lo más cercano a lo más lejano <b>de su recorrido</b> (el camino que une a sus clientes en orden), así ningún cliente se repite: cada uno va con el farmer que pasa más cerca de él. Con el botón de canal se buscan solo entre los de ese canal. Cada botón baja un <b>ZIP con una sola carpeta, Farmers</b> (no se separa por jefatura: un farmer abarca varias) y, dentro, la carpeta <b>PDF</b> con <b>un PDF por farmer</b>, la carpeta <b>Tablas_PNG</b> con sus tablas en imagen y <b>Todas_las_tablas.pdf</b> con las hojas de todos los farmers juntas (una hoja por farmer, con sus QR y semanas de prioridad 3). Cada PDF lleva sus clientes prioridad 1, 2 y 3 del día (con su canal, On Premise o Home Market) y, aparte, sus <b>clientes cercanos, aclarando que están cerca de su ruta pero no en ella</b>; la ubicación con QR también los incluye (si no caben todos los QR en la hoja, van al menos los de los cercanos). En los PDF la ÉPICA del mes es solo la hecha por farmers; en esta página se ve la de brigadistas.</p>
+        <p class="mapa-ayuda">La idea es que, el mismo día, cada farmer trabaje <b>otra sección además de su recorrido</b>. A cada farmer, cada día, se le asignan <b>${num(K.p1)} clientes prioridad 1 y ${num(K.p2)} prioridad 2</b> que aún no tienen ICE en ${esc(D.mes)} y que <b>ese día no visita la preventa (su frecuencia), un brigadista (su listado del día) ni otro farmer</b> (◆ en el mapa): los más cercanos a su recorrido, a no más de ${num(K.margen_max)} m (si ni así llega, se queda con los que haya); nunca clientes de su propio recorrido. Su <b>zona de trabajo</b> (línea punteada) es el polígono que encierra su recorrido del día y esos clientes; si en ella hay <b>clientes prioridad 3 cuya semana a evaluar es la de ese día</b> (la semana del mes en que más se les ha evaluado), también se le asignan, hasta ${num(K.p3)}. Se reparten de lo más cercano a lo más lejano <b>de su recorrido</b> (el camino que une a sus clientes en orden), así ningún cliente se repite: cada uno va con el farmer que pasa más cerca de él. Con el botón de canal se buscan solo entre los de ese canal. Cada botón baja un <b>ZIP con una sola carpeta, Farmers</b> (no se separa por jefatura: un farmer abarca varias) y, dentro, la carpeta <b>PDF</b> con <b>un PDF por farmer</b>, la carpeta <b>Tablas_PNG</b> con sus tablas en imagen y <b>Todas_las_tablas.pdf</b> con las hojas de todos los farmers juntas (una hoja por farmer, con sus QR y semanas de prioridad 3). Cada PDF lleva sus clientes prioridad 1, 2 y 3 del día (con su canal, On Premise o Home Market) y, aparte, sus <b>clientes cercanos, aclarando que están cerca de su ruta pero no en ella</b>; la ubicación con QR también los incluye (si no caben todos los QR en la hoja, van al menos los de los cercanos). En los PDF la ÉPICA del mes es solo la hecha por farmers; en esta página se ve la de brigadistas.</p>
         ${tiposCliente(false)}
         <div class="mapa-controles">
           <div class="segmento dias" role="group" aria-label="Día en el mapa">
@@ -2529,7 +2644,7 @@ const Ice = (function () {
             <span class="chip" style="cursor:default"><span class="punto-cercano p1" aria-hidden="true"></span>Cercano P1</span>
             <span class="chip" style="cursor:default"><span class="punto-cercano p2" aria-hidden="true"></span>Cercano P2</span>
             <span class="chip" style="cursor:default"><span class="punto-cercano p3" aria-hidden="true"></span>Cercano P3</span>
-            <span class="chip" style="cursor:default"><span class="zona-muestra" aria-hidden="true"></span>Zona del recorrido</span>
+            <span class="chip" style="cursor:default"><span class="zona-muestra" aria-hidden="true"></span>Zona de trabajo</span>
           </div>
         </div>
         <p class="mapa-resumen" id="${I('Resumen')}" role="status"></p>
@@ -2638,7 +2753,7 @@ const Ice = (function () {
           <span class="ruta-sw" style="background:${grupos[k].color}" aria-hidden="true"></span>
           <span class="ruta-cod">${esc(r.codigo)}</span>
           <span class="ruta-conteo">${[1, 2, 3].map(p => t[p] ? `<span class="prio p${p}" title="${PRIO[p].nombre}">${PRIO[p].corto} ${t[p]}</span>` : '').join('')}${r.cercanos.length ? `<span class="prio cercano" title="Clientes cercanos a su ruta">◆ ${r.cercanos.length}</span>` : ''}</span>
-          <span class="ruta-info">${esc(r.jefatura || 'Sin jefatura')} · ${plural(r.total, 'cliente')} · zona de +${num(r.margen)} m</span></button></li>`;
+          <span class="ruta-info">${esc(r.jefatura || 'Sin jefatura')} · ${plural(r.total, 'cliente')}${r.cercanos.length ? ` · cercanos hasta ${num(r.margen)} m` : ''}</span></button></li>`;
       }).join('') || '<li class="muted" style="padding:9px 6px">No hay farmers este día.</li>';
       document.querySelectorAll(`#${I('Lista')} .ruta-item`).forEach(b => b.addEventListener('click', () => elegir(+b.dataset.i)));
       filtrarLista();
@@ -2647,8 +2762,8 @@ const Ice = (function () {
 
     function popupZona(r) {
       const t = cuentaTipos(r.puntos);
-      return `<div class="pc"><div class="pc-cab p3"><b>Zona de ${esc(r.codigo)}</b><span>${esc(R.dia)} · ${esc(nombreJefatura(r.jefatura || SIN_JEFATURA))}</span></div>
-        <dl class="pc-cuerpo">${fila('Recorrido del día', plural(r.total, 'cliente'))}${fila('Margen de la zona', `${num(r.margen)} m`)}
+      return `<div class="pc"><div class="pc-cab p3"><b>Zona de trabajo de ${esc(r.codigo)}</b><span>${esc(R.dia)} · ${esc(nombreJefatura(r.jefatura || SIN_JEFATURA))}</span></div>
+        <dl class="pc-cuerpo">${fila('Recorrido del día', plural(r.total, 'cliente'))}${r.cercanos.length ? fila('Cercano más lejano', `a ${num(r.margen)} m de su recorrido`) : ''}
           ${fila('ICE del recorrido', `P1 ${num(t[1] || 0)} · P2 ${num(t[2] || 0)} · P3 ${num(t[3] || 0)}`)}${fila('Clientes cercanos', num(r.cercanos.length))}</dl></div>`;
     }
 
@@ -2660,7 +2775,7 @@ const Ice = (function () {
 
     function popupCercano(p, r) {
       const c = porSapCliente[p[2]];
-      const nota = `<p class="pc-nota"><b>Cercano a la ruta de ${esc(r.codigo)}</b> (a ${num(p[5])} m de su recorrido del ${esc(R.dia.toLowerCase())}): no está en su ruta, no tiene frecuencia Farmer.</p>`;
+      const nota = `<p class="pc-nota"><b>Cercano a la ruta de ${esc(r.codigo)}</b> (a ${num(p[5])} m de su recorrido del ${esc(R.dia.toLowerCase())}): no está en su ruta y ese día no lo visita la preventa, un brigadista ni otro farmer.</p>`;
       return c ? popupCliente(c, nota) : `<div class="pc"><div class="pc-cab p3"><b>${esc(p[3] || 'Cliente sin nombre')}</b><span class="pc-sap">SAP <strong>${esc(p[2])}</strong></span></div>${enlacesMapa(p[0], p[1])}${nota}</div>`;
     }
 
@@ -2671,7 +2786,7 @@ const Ice = (function () {
       const r = g.r, ice = r.puntos.slice().sort((a, b) => a[4] - b[4]), t = cuentaTipos(r.puntos);
       $(I('Detalle')).innerHTML = `<div class="ruta-detalle-cab"><div>
           <h3>Farmer ${esc(r.codigo)}</h3>
-          <p>${esc(r.jefatura || 'Sin jefatura')} · ${plural(r.total, 'cliente')} el ${esc(R.dia.toLowerCase())} · ICE: ${num(t[1] || 0)} P1, ${num(t[2] || 0)} P2, ${num(t[3] || 0)} P3 · ${plural(r.cercanos.length, 'cliente cercano', 'clientes cercanos')} · zona de +${num(r.margen)} m</p></div></div>
+          <p>${esc(r.jefatura || 'Sin jefatura')} · ${plural(r.total, 'cliente')} el ${esc(R.dia.toLowerCase())} · ICE: ${num(t[1] || 0)} P1, ${num(t[2] || 0)} P2, ${num(t[3] || 0)} P3 · ${plural(r.cercanos.length, 'cliente cercano', 'clientes cercanos')}${r.cercanos.length ? ` (hasta ${num(r.margen)} m)` : ''}</p></div></div>
         <div class="tabla-scroll"><table class="ice-tabla">
           <thead><tr><th class="izq">#</th><th class="izq">Tipo</th><th class="izq">SAP</th><th class="izq">Cliente</th><th class="izq">Dirección</th><th>Último ICE</th><th>ICE ${esc(D.mes)}</th><th class="izq">ÉPICA del mes</th></tr></thead>
           <tbody>${ice.length ? ice.map((p, j) => filaClienteRuta(p, j + 1)).join('') : `<tr><td class="izq muted" colspan="8">Este farmer no tiene clientes${canalVista(V) != null ? ` ${esc(nombreCanalCorto(canalVista(V)))}` : ''} prioridad 1, 2 o 3 este día.</td></tr>`}</tbody>
@@ -2679,7 +2794,7 @@ const Ice = (function () {
         <h4 class="cercanos-tit">Clientes cercanos a su ruta (no están en ella)</h4>
         <div class="tabla-scroll"><table class="ice-tabla">
           <thead><tr><th class="izq">#</th><th class="izq">Tipo</th><th class="izq">SAP</th><th class="izq">Cliente</th><th class="izq">Dirección</th><th>A su recorrido</th><th>Último ICE</th><th class="izq">Le faltó</th><th class="izq">ÉPICA del mes</th></tr></thead>
-          <tbody>${r.cercanos.length ? r.cercanos.map((p, j) => filaCercano(p, j + 1)).join('') : `<tr><td class="izq muted" colspan="9">No hay clientes${canalVista(V) != null ? ` ${esc(nombreCanalCorto(canalVista(V)))}` : ''} prioridad 1, 2 o 3 sin frecuencia Farmer y libres de preventa y brigadistas ese día cerca de su recorrido (ni a ${num(D.farmers_zonas_criterio.margen_max)} m).</td></tr>`}</tbody>
+          <tbody>${r.cercanos.length ? r.cercanos.map((p, j) => filaCercano(p, j + 1)).join('') : `<tr><td class="izq muted" colspan="9">No hay clientes${canalVista(V) != null ? ` ${esc(nombreCanalCorto(canalVista(V)))}` : ''} prioridad 1 o 2 sin ICE y libres ese día (sin preventa, brigadistas ni otro farmer) a menos de ${num(D.farmers_zonas_criterio.margen_max)} m de su recorrido.</td></tr>`}</tbody>
         </table></div>`;
     }
 
@@ -2969,8 +3084,10 @@ const Ice = (function () {
   // propia tabla debajo de la de la ruta, con cortes de hoja como la principal
   function notaCercanos(V, R, h) {
     const canal = canalVista(V) != null ? ` ${nombreCanalCorto(canalVista(V))}` : '';
-    return `Clientes${canal} prioridad 1, 2 y 3 sin frecuencia Farmer, sin ICE en ${D.mes} y que el ${R.dia.toLowerCase()} no visitan la preventa ni los brigadistas, los más cercanos a tu recorrido: ` +
-      `tu zona (tus clientes del día más ${num(h.margen)} m) se agranda o se achica hasta abarcar ${num(D.farmers_zonas_criterio.objetivo)}. No están en tu ruta: son los más cercanos a ella. A tu ruta: distancia al camino que une a tus clientes en orden.`;
+    const K = D.farmers_zonas_criterio, sem = semanaDe(partes(R.fecha).d);
+    return `Para trabajar otra sección el mismo día: clientes${canal} sin ICE en ${D.mes} que el ${R.dia.toLowerCase()} no visitan la preventa, los brigadistas ni otro farmer. ` +
+      `Hasta ${num(K.p1)} prioridad 1 y ${num(K.p2)} prioridad 2, los más cercanos a tu recorrido (a no más de ${num(K.margen_max)} m), y los prioridad 3 de la semana ${sem} que caen en tu zona de trabajo (hasta ${num(K.p3)}). ` +
+      `No están en tu ruta. A tu ruta: distancia al camino que une a tus clientes en orden.`;
   }
   // png: ancho de la columna en la tabla PNG (js/tablas-png.js), en píxeles a escala 1
   const columnasCercanos = V => [
@@ -3948,5 +4065,5 @@ const Ice = (function () {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar);
   else iniciar();
   // Lo que comparte con el administrador (js/ice-admin.js)
-  return { util: { capaBase, limitesRobustos, svgIcono, calorRanking, COLOR_METRICA } };
+  return { util: { capaBase, limitesRobustos, svgIcono, calorRanking, COLOR_METRICA, pintarTamanos } };
 })();

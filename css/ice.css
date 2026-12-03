@@ -442,6 +442,10 @@ body.ck-abierto { overflow: hidden; }
 .adm-igual { font-weight: 800; text-transform: uppercase; font-size: 11px; letter-spacing: .1em; color: var(--tinta3); }
 /* Administrador: botones de qué comparar (calificación ICE o una submétrica, con su símbolo) */
 .segmento.adm-ver { flex-wrap: wrap; }
+/* Calificación por tamaño de cliente (pestañas On Premise / Home Market y de canal del administrador) */
+.segmento.tam-periodos { flex-wrap: wrap; margin-bottom: 18px; max-width: 100%; }
+.tam-palabras p { margin: 0 0 8px; }
+.tam-vacio { margin: 8px 0 0; }
 .segmento.adm-ver button { display: inline-flex; align-items: center; gap: 7px; }
 .segmento.adm-ver .icono-metrica { width: 20px; height: 20px; }
 .segmento.adm-ver .icono-metrica svg { width: 12px; height: 12px; }
