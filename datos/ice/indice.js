@@ -1,1 +1,1 @@
-window.ICE_INDICE=window.ICE_INDICE||{};window.ICE_INDICE["datos"]={"version":"20261203192045","generado":"2026-12-03 19:20","actualizado":"3 de diciembre de 2026","corte":null,"hay_datos":true,"aviso":""};
+window.ICE_INDICE=window.ICE_INDICE||{};window.ICE_INDICE["datos"]={"version":"20261204010045","generado":"2026-12-04 01:00","actualizado":"4 de diciembre de 2026","corte":null,"hay_datos":true,"aviso":""};
