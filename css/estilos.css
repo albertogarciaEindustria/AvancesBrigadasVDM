@@ -994,3 +994,8 @@ body.modo-unidad button:not(.ficha-cerrar), body.modo-lider button:not(.ficha-ce
 .ld-interruptor[aria-pressed="true"]::before { content: '✓'; display: grid; place-items: center; font-size: 13px; line-height: 1; background: #FFFFFF; color: #F40000; border-color: #FFFFFF; }
 .ld-interruptor:hover { background: #FFFFFF; border-color: #FFFFFF; color: #000000; }
 @media (max-width: 900px) { .ld-montos { grid-template-columns: 1fr; } }
+/* Página de la presentación (presentacion.html, botón «Presentación» de la portada): título algo menor, es una palabra larga */
+.pres-titulo { font-size: clamp(36px, 5vw, 72px); }
+.pres-volver { align-self: flex-start; font-size: 14px; font-weight: 700; color: #000; text-decoration: none; border-bottom: 3px solid var(--coke); padding-bottom: 2px; }
+.pres-volver:hover { color: var(--coke); }
+.pres-volver:focus-visible { outline: 3px solid var(--coke); outline-offset: 4px; }
