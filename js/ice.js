@@ -203,7 +203,8 @@ const Ice = (function () {
       porSapCliente = {}, porSapEval = {}, preventaLista = false, cargarArchivo = null;
   const PESTANAS = [['info', 'Información del sistema'], ['onpremise', 'On Premise'], ['homemarket', 'Home Market'], ['mapa', 'Mapa'],
                     ['semanas', 'Semanas'], ['rutas', 'Preventa'], ['farmers', 'Farmers'], ['brigadistas', 'Brigadistas'], ['preventa', 'ÉPICAS'], ['poligonos', 'Polígonos'], ['cinetica', 'Cinética'], ['mix', 'Mix']];
-  // Pestañas de la unidad abierta: Brigadistas solo sale donde hay plan (D.brigadistas, hoy solo Zaragoza)
+  // Pestañas de la unidad abierta: Brigadistas solo sale donde hay plan (D.brigadistas: Zaragoza con los
+  // polígonos de My Maps y Mixcoac con zonas calculadas)
   let pestanas = PESTANAS;
   const PANELES_MAPA = new Set(['mapa', 'semanas', 'rutas', 'farmers', 'brigadistas', 'poligonos', 'cinetica']);
 
@@ -327,10 +328,10 @@ const Ice = (function () {
   // Textos de Programas/publica_ice.py (_tipos_prioridad): [puntos, descripción, ejemplo]
   const textoTipo = t => `${t[0]}${t[1] ? `: ${t[1]}` : ''} (${t[2]}).`;
   // Puntos de prioridad de un cliente (elementos 21 y 22): «5 (4 de 6 meses con ICE + 1 por octubre)»
-  function textoPuntos(meses, puntos, vant) {
+  function textoPuntos(meses, puntos, vant, oficial) {
     if (puntos == null) return '';
     const P = D.prioridad;
-    return `<b>${num(puntos)}</b> <span class="muted">(${num(meses)} de ${num(P.meses_ventana)} meses con ICE${vant ? ` + 1 por ${esc(P.mes_anterior)}` : ''})</span>`;
+    return `<b>${num(puntos)}</b> <span class="muted">(${num(meses)} de ${num(P.meses_ventana)} meses con ICE${vant ? ` + 1 por ${esc(P.mes_anterior)}` : ''}${oficial ? ` + 1 por ser P${oficial} oficial` : ''})</span>`;
   }
   function tiposCliente(abierto) {
     const T = D.prioridad.tipos;
@@ -449,6 +450,7 @@ const Ice = (function () {
     graficaDiaria($(`gDia${k}`), C.por_dia, F.promedio, nombre);
     if ($(`gMeses${k}`)) graficaMeses($(`gMeses${k}`), C.historico, E);
     if ($(`gPerd${k}`)) graficaPerdidos($(`gPerd${k}`), canal, nombre);
+    activarSub($('p-' + id), canal, k);
     activarRanking($('p-' + id), C, nombre, k);
     activarTamanos(C, nombre, k);
   }
@@ -859,14 +861,66 @@ const Ice = (function () {
         <div class="tabla-scroll"><table class="ice-tabla">
           <thead><tr><th>Submétrica</th><th>Promedio</th><th>Puntos que quita</th></tr></thead>
           <tbody>${filas.map(({ m, i }) => `<tr>
-            <th scope="row"><span class="metrica-nombre"><span class="icono-metrica">${svgIcono(m.id)}</span>${esc(m.nombre)}</span></th>
+            <th scope="row">${subDisponible(canal, i)
+              ? `<button type="button" class="sub-enlace metrica-nombre" data-sub="${i}" title="Ver el promedio de cada parte de ${esc(m.nombre)} en la unidad"><span class="icono-metrica">${svgIcono(m.id)}</span>${esc(m.nombre)}</button>`
+              : `<span class="metrica-nombre"><span class="icono-metrica">${svgIcono(m.id)}</span>${esc(m.nombre)}</span>`}</th>
             <td>${num(g.prom[i], 1)}% ${flecha(g.d[i])}</td>
             <td>${p[i] == null ? '<span class="muted">—</span>' : `−${num(p[i], 1)}${mayor === i ? '<span class="mas-impacto">más impacto</span>' : ''}`}</td></tr>`).join('')}</tbody>
         </table></div>
         <figure><figcaption>Puntos que quita cada submétrica</figcaption><div class="grafica" id="gPerd${k}"></div></figure>
       </div>
       ${calor}
+      ${bloqueSubDesglose(canal, nombre, k, mayor)}
       ${oficiales ? `<p class="ice-nota">Puntos de cada submétrica al 100% según el manual ICE 2026 (con el bono el máximo es 110). ${esc(oficiales)}.${noCuentan ? ' ' + esc(noCuentan) : ''}</p>` : pesos ? `<p class="ice-nota">Peso aproximado de cada submétrica (puntos que aporta al 100%; con el bono el máximo es 110): ${esc(pesos)}, estimado con ${num(G.n_pesos[canal])} evaluaciones. El reporte no trae la fórmula: los pesos sirven para comparar, no son oficiales.</p>` : ''}`);
+  }
+
+  // ── Partes de cada submétrica en la unidad (reporte ICE completo, /addfullice) ──
+  // D.desglose_completo[canal] = {mes, corte, n, metricas: [{i, prom, partes: [[nombre, nivel,
+  // conteo, promedio, evaluaciones con dato]]}]} (Programas/full_ice.py). Al tocar una submétrica
+  // (en la tabla del desglose o en los botones) se pintan las barras de sus partes.
+  const llaveFull = canal => canal === 'On Premise' ? 'OnPremise' : canal;
+  const subCanal = canal => D.desglose_completo && D.desglose_completo[llaveFull(canal)];
+  const subDisponible = (canal, i) => { const S = subCanal(canal); return !!S && S.metricas.some(m => m.i === i && m.partes.length); };
+  const mesLargo = am => { const [a, m] = String(am || '').split('-'); return m ? `${MESES[+m - 1]} de ${a}` : ''; };
+  function bloqueSubDesglose(canal, nombre, k, inicial) {
+    const S = subCanal(canal), metricas = S ? S.metricas.filter(m => m.partes.length && D.metricas[m.i]) : [];
+    const tit = `<h3 class="ice-subtitulo" style="margin-top:26px">Promedio de cada parte de las submétricas · ${esc(nombre)}</h3>`;
+    if (!metricas.length) {
+      return `${tit}<p class="ice-nota" style="margin-top:4px">Todavía no hay desglose por partes de ${esc(nombre)}: sale cuando se carga con /addfullice el reporte ICE completo (hoja DetallexCte) de ${esc(nombre)}.</p>`;
+    }
+    const sel = metricas.some(m => m.i === inicial) ? inicial : metricas[0].i;
+    return `${tit}<p class="ice-nota" style="margin-top:4px">${TACTIL ? 'Toca' : 'Haz clic en'} una submétrica (aquí o en la tabla de arriba) para ver el promedio de cada una de sus partes en toda la unidad: ${plural(S.n, 'evaluación', 'evaluaciones')} de ${esc(mesLargo(S.mes))} del reporte ICE completo (corte del ${esc(fechaCorta(S.corte))}).</p>
+      <div class="chips sub-botones" id="subBtns${k}" role="group" aria-label="Submétrica">${metricas.map(m => `<button type="button" class="chip grande" data-sub="${m.i}" aria-pressed="${m.i === sel}"><span class="icono-metrica" aria-hidden="true">${svgIcono(D.metricas[m.i].id)}</span>${esc(D.metricas[m.i].nombre)}${m.prom != null ? ` · ${num(m.prom, 1)}%` : ''}</button>`).join('')}</div>
+      <div class="sub-graf" id="gSub${k}" data-sel="${sel}" aria-live="polite"></div>`;
+  }
+  function pintarSub(canal, k, i) {
+    const S = subCanal(canal), M = S && S.metricas.find(m => m.i === i), cont = $(`gSub${k}`);
+    if (!M || !cont) return;
+    // En rojo, la parte principal (sin sangría) con el promedio más bajo: donde más falta
+    const peor = M.partes.filter(p => !p[1] && !p[2] && p[3] != null).reduce((a, p) => (a == null || p[3] < a[3] ? p : a), null);
+    const filas = M.partes.map(p => {
+      const [n, nivel, conteo, v, ev] = p;
+      const tip = `${n}: ${v == null ? 'sin dato' : conteo ? `${num(v, 1)} en promedio por cliente` : `${num(v, 1)}% en promedio`} · ${plural(ev, 'evaluación', 'evaluaciones')} con dato`;
+      const barra = conteo || v == null ? '<span class="sg-b vacia" aria-hidden="true"></span>'
+        : `<span class="sg-b" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, v))}%"></i></span>`;
+      return `<li class="sg-n${Math.min(2, nivel)}${p === peor ? ' peor' : ''}" title="${esc(tip)}"><span class="sg-t">${esc(n)}</span>${barra}<span class="sg-v">${v == null ? '—' : conteo ? num(v, 1) : `${num(v, 1)}%`}</span></li>`;
+    }).join('');
+    cont.innerHTML = `<p class="sg-cab"><span class="icono-metrica" aria-hidden="true">${svgIcono(D.metricas[i].id)}</span><span><b>${esc(D.metricas[i].nombre)}</b>${M.prom != null ? ` · promedio ${num(M.prom, 1)}%` : ''} · ${esc(D.unidad)}, ${plural(S.n, 'evaluación', 'evaluaciones')}</span></p>
+      <ul class="sg-lista">${filas}</ul>
+      <p class="ice-nota">Promedio de cumplimiento de cada parte (100% = completa). Con sangría, las partes de la de arriba.${peor ? ` En rojo, la parte principal con el promedio más bajo: <b>${esc(peor[0])}</b> (${num(peor[3], 1)}%).` : ''}${M.partes.some(p => p[2]) ? ' Sin barra: conteos (por ejemplo, puertas), promedio por cliente.' : ''}</p>`;
+    cont.dataset.sel = i;
+    $(`subBtns${k}`).querySelectorAll('[data-sub]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.sub === i)));
+  }
+  function activarSub(panel, canal, k) {
+    const cont = $(`gSub${k}`);
+    if (!cont) return;
+    pintarSub(canal, k, +cont.dataset.sel);
+    panel.addEventListener('click', e => {
+      const b = e.target.closest('[data-sub]');
+      if (!b || !panel.contains(b)) return;
+      pintarSub(canal, k, +b.dataset.sub);
+      if (b.classList.contains('sub-enlace')) cont.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
   }
 
   function graficaPerdidos(cont, canal, nombre) {
@@ -1158,6 +1212,18 @@ const Ice = (function () {
     return `<span class="estado-epica">${dec1(e[1])}</span> · ${esc(fechaCorta(e[0]))}${e[2] ? '<span class="alerta">NoGeo</span>' : ''}${e[3] ? '<span class="alerta">Foto de foto</span>' : ''}`;
   }
 
+  // Submétricas del reporte ICE completo (D.desglose_completo, Programas/full_ice.py) de la evaluación
+  // (fecha) del cliente para la submétrica i: {metrica, valor, fecha, partes, valores} o null
+  const CANAL_FULL = ['Traditional', 'OnPremise'];
+  function subDe(ci, sap, fecha, i) {
+    const S = D.desglose_completo && D.desglose_completo[CANAL_FULL[ci]];
+    const cl = S && sap && S.clientes[sap];
+    if (!cl || !fecha || cl[0] !== fecha) return null;
+    const k = S.metricas.findIndex(m => m.i === i);
+    if (k < 0 || !cl[1][k] || !cl[1][k][1].some(v => v != null)) return null;
+    return { metrica: D.metricas[i] ? D.metricas[i].nombre : '', valor: cl[1][k][0], fecha, partes: S.metricas[k].partes, valores: cl[1][k][1] };
+  }
+
   function perdidosDe(ci, mets) {
     const w = D.desglose.pesos[D.canales[ci]] || [];
     return mets.map((v, i) => v == null ? null : (w[i] != null ? w[i] : 0.01) * Math.max(0, 100 - v));
@@ -1172,6 +1238,7 @@ const Ice = (function () {
   function metricasPopup(u, nombre, sap) {
     const [fecha, ci, , mets, peor, , fmt, fmtM] = u;
     const perd = perdidosDe(ci, mets), conPts = IceChecklist.conPuntos(fecha), noCuentan = [];
+    const conSub = D.metricas.some((m, i) => mets[i] != null && subDe(ci, sap, fecha, i));
     const filas = D.metricas.map((m, i) => {
       const v = mets[i];
       if (v == null) return '';
@@ -1179,19 +1246,26 @@ const Ice = (function () {
       const inf = IceChecklist.info(ci, fmt, i, v, fecha);
       const p = inf ? inf.perdidos : perd[i];
       const datos = esc(JSON.stringify([ci, fmt || '', fmtM || '', i, v, fecha || '', nombre || '', sap || '']));
-      return `<button type="button" class="pc-met${peor === i ? ' peor' : ''}" data-ck="${datos}" title="${esc(m.nombre)}: ver su checklist"><span class="icono-metrica">${svgIcono(m.id)}</span>
+      return `<button type="button" class="pc-met${peor === i ? ' peor' : ''}" data-ck="${datos}" title="${esc(m.nombre)}: ver su checklist${subDe(ci, sap, fecha, i) ? ' o sus submétricas' : ''}"><span class="icono-metrica">${svgIcono(m.id)}</span>
         <span class="barra"><i style="width:${Math.min(100, v)}%"></i><em>${esc(inf ? CORTO_BARRA[m.id] || m.nombre : m.nombre)}</em><span class="pc-pts">${num(v, 0)}%${inf ? ` ${IceChecklist.pts(inf.ganados)}/${IceChecklist.pts(inf.total)}` : ''}</span></span>
         <b>${p > 0.05 ? '−' + (inf ? IceChecklist.pts(p) : num(p, 1)) : '0'}</b></button>`;
     }).join('');
     if (!filas) return '';
     return `<div class="pc-mets">${filas}</div>
       ${noCuentan.length ? `<p class="pc-ck-nota">${esc(noCuentan.join(' y '))}: no ${noCuentan.length > 1 ? 'cuentan' : 'cuenta'} para un cliente ${esc((IceChecklist.formato(ci, fmt).split(' · ')[1] || '').toLowerCase())}.</p>` : ''}
-      ${IceChecklist.hay() ? `<p class="pc-ck-nota">${TACTIL ? 'Toca' : 'Haz clic en'} una barra para ver su checklist.${conPts ? '' : ' Esta evaluación es de antes de las reglas de hoy: el % es el del reporte y los puntos de la derecha son aproximados.'}</p>` : ''}`;
+      ${IceChecklist.hay() || conSub ? `<p class="pc-ck-nota">${TACTIL ? 'Toca' : 'Haz clic en'} una barra para ver su checklist${conSub ? ' o sus submétricas (reporte ICE completo)' : ''}.${conPts ? '' : ' Esta evaluación es de antes de las reglas de hoy: el % es el del reporte y los puntos de la derecha son aproximados.'}</p>` : ''}`;
   }
 
   // ── Checklist de una submétrica: hoja que sube desde abajo ────────────
   const hojaChecklist = (function () {
-    let raiz = null, origen = null;
+    let raiz = null, origen = null, actual = null;
+    // Con submétricas del reporte completo se elige qué ver; el título dice lo que se ve
+    function ver(modo) {
+      const m = actual.metrica;
+      $('ckTitulo').textContent = !actual.sub || modo === 'ck' ? `Checklist · ${m}` : modo === 'sub' ? `Submétricas · ${m}` : m;
+      $('ckCuerpo').innerHTML = IceChecklist.vista(actual, modo);
+      $('ckCuerpo').scrollTop = 0;
+    }
     function crear() {
       if (raiz) return;
       const estilo = document.createElement('style');
@@ -1207,7 +1281,11 @@ const Ice = (function () {
           <div class="ck-cuerpo" id="ckCuerpo"></div>
         </section>`;
       document.body.appendChild(raiz);
-      raiz.addEventListener('click', e => { if (e.target.closest('[data-cerrar]')) cerrar(); });
+      raiz.addEventListener('click', e => {
+        if (e.target.closest('[data-cerrar]')) return cerrar();
+        const b = e.target.closest('[data-ver]');
+        if (b && actual) ver(b.dataset.ver);
+      });
       document.addEventListener('keydown', e => { if (e.key === 'Escape' && !raiz.hidden) cerrar(); });
       IceChecklist.enlazar($('ckCuerpo'));
     }
@@ -1217,11 +1295,10 @@ const Ice = (function () {
       const metrica = D.metricas[i] ? D.metricas[i].nombre : '';
       origen = boton;
       $('ckCliente').textContent = [nombre || 'Cliente sin nombre', sap ? `SAP ${sap}` : ''].filter(Boolean).join(' · ');
-      $('ckTitulo').textContent = `Checklist · ${metrica}`;
-      $('ckCuerpo').innerHTML = IceChecklist.html({ ci, fmt, fmtMaster: fmtM, i, pct, fecha, metrica });
+      actual = { ci, fmt, fmtMaster: fmtM, i, pct, fecha, metrica, sub: subDe(ci, sap, fecha, i) };
+      ver('');
       raiz.hidden = false;
       document.body.classList.add('ck-abierto');
-      $('ckCuerpo').scrollTop = 0;
       raiz.querySelector('.ck-panel').focus();
     }
     function cerrar() {
@@ -1275,11 +1352,12 @@ const Ice = (function () {
     const cambio = prox && tipo !== prio ? ` · ${tipo < prio ? 'sube' : 'baja'} (en ${esc(D.mes)} es ${PRIO[prio].corto})` : prox ? ' · igual' : '';
     return `<div class="pc"><div class="pc-cab ${PRIO[tipo].clase}"><b>${esc(nombre || 'Cliente sin nombre')}</b>
         <span class="pc-sap">SAP <strong>${esc(sap)}</strong></span>
-        <span>${PRIO[tipo].nombre}${prox ? ` en ${esc(mes)}${cambio}` : ''} · ${evs.length ? `evaluado en ${esc(D.mes)}: ICE ${dec1(evs[0][6])}` : `sin evaluar en ${esc(mes)}`}</span></div>
+        <span>${PRIO[tipo].nombre}${prox ? ` en ${esc(mes)}${cambio}` : c[23] ? ` · P${c[23]} oficial` : ''} · ${evs.length ? `evaluado en ${esc(D.mes)}: ICE ${dec1(evs[0][6])}` : `sin evaluar en ${esc(mes)}`}</span></div>
       ${destino ? enlacesMapa(destino[0], destino[1]) : enlacesMapa(lat, lon)}${extra}
       <dl class="pc-cuerpo">${fila('Dirección', esc(dir))}${fila('Zona', esc(D.zonas[zi]))}${fila('Ruta', esc(ruta))}${fila('Frecuencia', esc(zpv))}
         ${prox ? fila(`Puntos para ${mes}`, `<b>${num(prox[1])}</b> <span class="muted">(${num(prox[2])} de ${num(D.prioridad.meses_ventana)} meses con ICE${prox[1] > prox[2] ? ` + 1 por ${esc(D.mes)}` : ''})</span>`)
-          : fila('Puntos de prioridad', textoPuntos(c[21], c[22], vant))}
+          : fila('Puntos de prioridad', textoPuntos(c[21], c[22], vant, c[23]))}
+        ${!prox && c[23] ? fila('Clasificación oficial ICE', `<span class="prio ${PRIO[c[23]].clase}">${PRIO[c[23]].corto}</span> <b>P${c[23]} oficial</b> <span class="muted">(reporte ICE completo)</span>`) : ''}
         ${prox ? fila('Última visita ICE', uv ? `${esc(fechaCorta(uv[0]))} · ${dec1(uv[1])}` : 'sin visitas')
           : fila('Última visita ICE', ultima ? `${esc(fechaCorta(ultima))} · ${dec1(ultimoIce)}` : 'sin visitas')}
         ${fila('Promedio ICE', dec1(promHist))}${semana ? fila('Semana del mes', `${num(semana)} <span class="muted">(${num(enSemana)} de ${plural(conFecha, 'visita')})</span>`) : ''}
@@ -3348,6 +3426,11 @@ const Ice = (function () {
   // mapa, el listado y sus P3 con la semana del mes en que es más probable que los evalúen.
   // Cliente = [sap, nombre, lat, lon, ruta de preventa, frecuencia ZPV, prioridad del mes (1-3),
   // dirección, 1 si no se le puede hacer ÉPICA, semana del mes en que más lo evalúan, metros fuera].
+  // Zonas calculadas (Mixcoac, Programas/brigadistas_calculadas.py; B.calculado): 8 figuras RUTA ICE
+  // con los mismos P1, P2 y P3, en 3 partes (una por par de días) y cada día su propio listado en
+  // contrafrecuencia con la preventa: r.visitas[día] = [[índice en r.clientes, marca]] (0 su preventa
+  // no va ese día, 1 repite para completar el día, 2 su preventa va los dos días); en la vista de un
+  // día la zona lleva solo ese listado (zonaDiaBri) y el cliente trae la marca en c[11].
   let mapaB = null, vistaBri = null;
   const metrosTexto = m => m >= 1000 ? `${num(m / 1000, 1)} km` : `${num(m)} m`;
   const losDias = d => `los ${d.toLowerCase()}${/s$/.test(d) ? '' : 's'}`;          // los lunes, los sábados
@@ -3363,7 +3446,12 @@ const Ice = (function () {
   const tipoBri = c => c[6] || (porSapCliente[c[0]] ? porSapCliente[c[0]][4] : 0);   // P1, P2 o P3 del mes
   const direccionBri = c => c[7] || (porSapCliente[c[0]] || [])[13] || '';
   // «(sin ÉPICA)» va antes del nombre para que no se corte en el PDF
-  const nombreBri = c => `${c[8] ? '(sin ÉPICA) ' : ''}${c[1] || 'Cliente sin nombre'}`;
+  const nombreBri = c => `${c[11] === 1 ? '(R) ' : c[11] === 2 ? '(con preventa) ' : ''}${c[8] ? '(sin ÉPICA) ' : ''}${c[1] || 'Cliente sin nombre'}`;
+  const calculadoBri = () => !!(D.brigadistas && D.brigadistas.calculado);
+  // Texto de la zona en los PDF y el KMZ: el polígono de My Maps o la zona calculada
+  const origenZonaBri = r => calculadoBri() ? `zona calculada «${r.mymaps}»` : `polígono «${r.mymaps}» del mapa ICE`;
+  // El otro día del par de la zona (para decir cuándo van los que hoy no)
+  const otroDiaBri = (r, d) => { const o = r.dias.find(x => x !== d); return o == null ? '' : (D.brigadistas.dias[o] || DIAS[(o + 1) % 7]).toLowerCase(); };
   const semanaBri = c => c[9] || (porSapCliente[c[0]] || [])[14] || null;
   // ¿Ya se evaluó en ICE en el mes? (sigue en el listado, con ✅)
   const evaluadoBri = c => !!porSapEval[c[0]];
@@ -3423,7 +3511,13 @@ const Ice = (function () {
     const clientes = r.clientes.filter(c => canalSap(c[0]) === canalBri);
     return { ...r, clientes, prioridades: [1, 2, 3].map(p => clientes.filter(c => tipoBri(c) === p).length) };
   }
-  const rutasCanalBri = () => D.brigadistas.rutas.map(zonaCanalBri);
+  // Zona calculada en un día: solo su listado de ese día, en su orden de visita, con la marca en c[11]
+  function zonaDiaBri(r, dia) {
+    if (!r.visitas || dia === TODAS_BRI || !r.visitas[dia]) return r;
+    const clientes = r.visitas[dia].map(([k, m]) => { const c = r.clientes[k].slice(); c[11] = m; return c; });
+    return { ...r, clientes, prioridades: [1, 2, 3].map(p => clientes.filter(c => tipoBri(c) === p).length) };
+  }
+  const rutasCanalBri = (dia = TODAS_BRI) => D.brigadistas.rutas.map(r => zonaCanalBri(zonaDiaBri(r, dia)));
   // Último ICE para el Excel: el del mes si ya se evaluó (como iceBri); si no, el último del universo
   const iceNumBri = c => { const ev = porSapEval[c[0]], cl = porSapCliente[c[0]]; return ev ? ev[ev.length - 1][6] : cl ? cl[11] : null; };
 
@@ -3431,7 +3525,8 @@ const Ice = (function () {
     const panel = $('p-brigadistas');
     if (mapaB) { setTimeout(() => mapaB.invalidateSize(), 50); return; }
     const B = D.brigadistas, M = B.mapa, T = B.ice_total || {}, A = B.acomodados || [0, 0], noEjec = B.no_ejecutables || 0;
-    const origen = M.origen === 'enlace' ? `bajado de Google My Maps el ${esc(M.fecha)}`
+    const C = B.calculado;
+    const origen = M.origen === 'calculado' ? `calculado el ${esc(M.fecha)}` : M.origen === 'enlace' ? `bajado de Google My Maps el ${esc(M.fecha)}`
       : M.origen === 'copia' ? `copia guardada el ${esc(M.fecha)} (en la última publicación no se pudo bajar de Google My Maps)`
       : `archivo ICE.kml del ${esc(M.fecha)}`;
     // Personas con más de una zona el mismo día (y los días en que no tienen ninguna): casi siempre
@@ -3443,7 +3538,11 @@ const Ice = (function () {
       const sin = B.dias.map((_, d) => d).filter(d => d < 6 && !tiene.has(d));
       return `${esc(p)} tiene dos zonas ${ds.map(d => esc(losDias(B.dias[d]))).join(' y ')}${sin.length ? ` y ninguna ${sin.map(d => esc(losDias(B.dias[d]))).join(' ni ')}` : ''}`;
     });
-    const notas = [
+    const notas = C ? [
+      `Zonas ${origen}. Se recalculan solas cuando cambian los tipos de cliente (otro mes, el punto oficial del ICE...): cada figura se mueve un poco y conserva su número y sus días.`,
+      `Clientes: los <b>P1 (${num(T[1] || 0)}), P2 (${num(T[2] || 0)}) y P3 (${num(T[3] || 0)})</b> de ${esc(D.unidad)} en ${esc(D.mes)} (clasificación del sitio). Los ya evaluados en ICE en ${esc(D.mes)} <b>siguen en el listado</b>, marcados ✅.`,
+      A[0] ? `Para que cada figura lleve los mismos P1, P2 y P3, ${plural(A[0], 'cliente quedó', 'clientes quedaron')} en una parte aunque ${A[0] === 1 ? 'cae' : 'caen'} a unos metros de su polígono (el más lejano a ${metrosTexto(A[1])}): en el mapa y el listado van con su parte.` : '',
+    ] : [
       `Mapa${M.nombre ? ` «${esc(M.nombre)}»` : ''}: ${origen}. Lo que se cambie en los polígonos de ese mapa de My Maps (o en sus nombres) sale en la siguiente publicación.`,
       `Clientes: los <b>P1 (${num(T[1] || 0)}), P2 (${num(T[2] || 0)}) y P3 (${num(T[3] || 0)})</b> de ${esc(D.unidad)} en ${esc(D.mes)} (clasificación del sitio; se recalcula sola al cambiar de mes), cada uno en la zona donde cae. Los ya evaluados en ICE en ${esc(D.mes)} <b>siguen en el listado</b>, marcados ✅. Los puntos de clientes del mapa de My Maps no cuentan.`,
       A[0] ? `${plural(A[0], 'cliente no cae', 'clientes no caen')} dentro de ninguna zona: ${A[0] === 1 ? 'va' : 'van'} con la zona más cercana (el más lejano a ${metrosTexto(A[1])}).` : '',
@@ -3473,7 +3572,7 @@ const Ice = (function () {
         <div class="ice-descargas" style="margin-top:0">
           <button type="button" class="ice-btn rojo" id="btnAvanceBri"${diasAvance.length ? '' : ' disabled'}>${svgIcono('descarga')}Avance Zip</button>
           ${diasAvance.length ? `<label class="ice-check">Día <select id="briAvanceDia">${diasAvance.map(f => `<option value="${f}">${esc(diaSemana(f))} ${esc(fechaCorta(f))}</option>`).join('')}</select></label>` : ''}
-          <span>${diasAvance.length ? `Un ZIP con la tabla del <b>avance del día</b> en <b>PNG y PDF</b>: por brigadista, cuántas ÉPICAs hizo <b>en su zona</b> de ese día (a clientes del listado de su zona; la zona sale de su nombre en el mapa) y cuántas <b>fuera</b>, con la <b>calificación promedio</b> de cada grupo.` : `Aún no hay ÉPICAs de brigadistas en ${esc(D.mes)}: el avance sale cuando las haya.`}</span>
+          <span>${diasAvance.length ? `Un ZIP con la tabla del <b>avance del día</b> en <b>PNG y PDF</b>: por brigadista, cuántas ÉPICAs hizo <b>en su zona</b> de ese día (a clientes del listado de su zona; ${C ? 'la zona es la RUTA ICE donde hizo más ÉPICAs ese día' : 'la zona sale de su nombre en el mapa'}) y cuántas <b>fuera</b>, con la <b>calificación promedio</b> de cada grupo.` : `Aún no hay ÉPICAs de brigadistas en ${esc(D.mes)}: el avance sale cuando las haya.`}</span>
           <p class="mapa-ayuda descarga-estado" id="btnAvanceBriEstado" role="status" aria-live="polite"></p>
         </div>
         <div class="ice-descargas" style="margin-top:0">
@@ -3501,7 +3600,10 @@ const Ice = (function () {
       </div>
       <section class="ruta-detalle" id="briDetalle"></section>
       <div class="ruta-detalle">
-        ${seccion('Zonas de brigadistas e impulsores',
+        ${C ? seccion(`Zonas calculadas · RUTA ICE ${C.primero} a ${C.primero + C.figuras - 1}`,
+          `${esc(D.unidad)} se divide en <b>${num(C.figuras)} figuras</b>, una por persona (RUTA ICE ${C.primero}, ${C.primero + 1}...), con <b>el mismo número de P1, P2 y P3 de Home Market</b> (a lo más uno de diferencia), así que las zonas donde más evalúa el ICE quedan repartidas entre varias figuras. Los On Premise van con la parte donde caen: se juntan en avenidas comerciales y repartirlos parejo mandaba clientes a kilómetros de su zona (por eso con «Todos los canales» las cuentas no son iguales). Cada figura va en <b>3 partes</b>, una por frecuencia (lunes y jueves, martes y viernes, miércoles y sábado); en un mismo día las partes que se visitan quedan separadas por toda la unidad. <b>Contrafrecuencia con la preventa</b>: cada cliente va el día de su par en que su preventa no lo visita (frecuencia ZPV), para cubrir más área entre las dos; si un día queda con menos de la mitad de los clientes de la parte, se completa repitiendo sus P1 y luego P2 de ICE más bajo (marcados «(R)», repite). ${B.zonas_cerradas ? 'Los polígonos están <b>cerrados sobre las calles</b>, como las jefaturas, y juntos cubren toda la unidad.' : ''}`,
+          `<div id="briTabla"></div>
+          ${notas.map(n => `<p class="ice-nota">${n}</p>`).join('')}`) : seccion('Zonas de brigadistas e impulsores',
           `Cada polígono del mapa ICE de My Maps es la <b>zona de una persona</b> (brigadista o impulsor): su nombre dice quién la visita y qué días (por ejemplo «Erick Lunes - Jueves»), y aquí la zona se llama como la persona. ${B.zonas_cerradas ? `Las zonas están <b>cerradas sobre las calles</b>, como las jefaturas: crecen hasta tocarse (cada cliente de la Master Data toma el polígono donde cae o el más cercano y cada manzana es del polígono con más clientes), no se enciman y juntas cubren todo ${esc(D.unidad)}.` : 'Se usan los polígonos de My Maps tal cual.'} Cada zona lleva sus <b>clientes P1, P2 y P3</b> del mes en orden de visita, el <b>mismo listado los días que se visita</b>.`,
           `<div id="briTabla"></div>
           ${notas.map(n => `<p class="ice-nota">${n}</p>`).join('')}`)}
@@ -3575,7 +3677,7 @@ const Ice = (function () {
       if (!grupos.has(r.dias_texto)) grupos.set(r.dias_texto, { d: r.dias.length ? r.dias[0] : 9, marcas: [] });
       grupos.get(r.dias_texto).marcas.push({
         nombre: tituloBri(r), color: hex(colorBri(r)), relleno: 0.25, ancho: 3, poligonos: r.poligono,
-        descripcion: `${papelBri(r)} · ${r.dias_texto} · P1 ${r.prioridades[0]} · P2 ${r.prioridades[1]} · P3 ${r.prioridades[2]} · ${plural(r.clientes.length, 'cliente')}${r.area_km2 != null ? ` · ${num(r.area_km2, 2)} km²` : ''} · polígono «${r.mymaps}» del mapa ICE`,
+        descripcion: `${papelBri(r)} · ${r.dias_texto} · P1 ${r.prioridades[0]} · P2 ${r.prioridades[1]} · P3 ${r.prioridades[2]} · ${plural(r.clientes.length, 'cliente')}${r.area_km2 != null ? ` · ${num(r.area_km2, 2)} km²` : ''} · ${origenZonaBri(r)}`,
         datos: { persona: r.nombre, papel: papelBri(r), dias: r.dias_texto, p1: r.prioridades[0], p2: r.prioridades[1], p3: r.prioridades[2],
                  clientes: r.clientes.length, jefaturas: r.jefaturas.join(', '), area_km2: r.area_km2 != null ? r.area_km2 : '', poligono_my_maps: r.mymaps },
       });
@@ -3585,7 +3687,8 @@ const Ice = (function () {
     if (!n) throw new Error('Sin zonas');
     const fuente = B.zonas_cerradas ? ' Límites trazados sobre las calles de OpenStreetMap (© colaboradores de OpenStreetMap).' : '';
     Archivos.descargar(await Archivos.kmzCarpetas(`RutasICE · ${D.unidad}`,
-      `Zonas de brigadistas e impulsores ICE de la unidad ${D.unidad}: las mismas del mapa de la pestaña Brigadistas y de sus listados${B.zonas_cerradas ? ', cerradas sobre las calles a partir de los polígonos del mapa ICE de My Maps' : ' (polígonos del mapa ICE de My Maps)'}. Cada una con el nombre de la persona que la visita y sus días.${fuente} Publicado ${D.generado}.`,
+      calculadoBri() ? `Zonas calculadas de brigadistas ICE de la unidad ${D.unidad} (RUTA ICE ${B.calculado.primero}…): ${B.calculado.figuras} figuras con el mismo número de P1, P2 y P3 de Home Market, cada una en 3 partes (lunes y jueves, martes y viernes, miércoles y sábado), las mismas del mapa de la pestaña Brigadistas y de sus listados.${fuente} Publicado ${D.generado}.`
+      : `Zonas de brigadistas e impulsores ICE de la unidad ${D.unidad}: las mismas del mapa de la pestaña Brigadistas y de sus listados${B.zonas_cerradas ? ', cerradas sobre las calles a partir de los polígonos del mapa ICE de My Maps' : ' (polígonos del mapa ICE de My Maps)'}. Cada una con el nombre de la persona que la visita y sus días.${fuente} Publicado ${D.generado}.`,
       carpetas), `RutasICE_${D.unidad}_${D.hoy}.kmz`);
     return n;
   }
@@ -3596,14 +3699,15 @@ const Ice = (function () {
     const B = D.brigadistas, R = rutasCanalBri();
     const ev = r => r.clientes.filter(evaluadoBri).length;
     const suma = f => R.reduce((s, r) => s + f(r), 0);
-    const delDia = R.filter(r => activaBri(r, dia));
+    const delDia = rutasCanalBri(dia).filter(r => activaBri(r, dia));
     $('briTabla').innerHTML = `<div class="tabla-scroll"><table class="ice-tabla tabla-bri">
         <thead><tr><th>Zona (persona)</th><th>Días</th>${[1, 2, 3].map(p => `<th>${PRIO[p].corto}</th>`).join('')}<th>Total</th><th title="Ya evaluados en ICE en ${esc(D.mes)}">✅ ICE ${esc(mesCortoBri())}</th></tr></thead>
         <tbody>${R.map(r => `<tr${dia !== TODAS_BRI && r.dias.includes(dia) ? ' class="bri-hoy"' : ''}><th scope="row" class="bri-izq"><span class="ruta-sw" style="background:${colorBri(r)}" aria-hidden="true"></span>${esc(r.nombre)}${r.papel ? ` <span class="muted">(${esc(r.papel.toLowerCase())})</span>` : ''}</th><td class="bri-izq">${esc(r.dias_texto)}</td>${r.prioridades.map(n => `<td>${num(n)}</td>`).join('')}<td class="mix-total">${num(r.clientes.length)}</td><td>${num(ev(r))}</td></tr>`).join('')}</tbody>
         <tfoot><tr><th scope="row">Total</th><td></td>${[0, 1, 2].map(i => `<td>${num(suma(r => r.prioridades[i]))}</td>`).join('')}<td>${num(suma(r => r.clientes.length))}</td><td>${num(suma(ev))}</td></tr></tfoot>
       </table></div>
       ${canalBri != null ? `<p class="ice-nota">Solo clientes ${esc(canalTextoBri())} (botón de canal).</p>` : ''}
-      ${dia === TODAS_BRI ? '' : `<p class="ice-nota">Resaltadas: las zonas que se visitan ${esc(losDias(B.dias[dia]))} (${plural(delDia.length, 'zona')}, ${plural(delDia.reduce((s, r) => s + r.clientes.length, 0), 'cliente')}).</p>`}`;
+      ${dia === TODAS_BRI ? '' : `<p class="ice-nota">Resaltadas: las zonas que se visitan ${esc(losDias(B.dias[dia]))} (${plural(delDia.length, 'zona')}, ${plural(delDia.reduce((s, r) => s + r.clientes.length, 0), 'cliente')}${calculadoBri() ? ' en sus listados de ese día' : ''}).</p>`}
+      ${calculadoBri() ? '<p class="ice-nota">Cada zona con todos sus clientes de la semana; cada día lleva solo su listado (contrafrecuencia).</p>' : ''}`;
   }
 
   // Mapa: todas las zonas; las del día elegido resaltadas (color de su persona, con su nombre) con su
@@ -3613,7 +3717,7 @@ const Ice = (function () {
   function mapaRecorridosBri(diaInicial) {
     // R = las zonas con los clientes del canal elegido (se rehace en cada pintar); los polígonos son de todas
     const B = D.brigadistas;
-    let R = rutasCanalBri();
+    let R = rutasCanalBri(diaInicial);
     let dia = diaInicial, sel = null;
     mapaB = L.map('briMapa', { preferCanvas: true });
     capaBase(mapaB);
@@ -3632,7 +3736,8 @@ const Ice = (function () {
 
     function popupBri(c, r, k) {
       const cl = porSapCliente[c[0]], t = tipoBri(c);
-      const nota = `<p class="pc-nota"><b>${esc(r.nombre)}</b> · zona de ${esc(r.dias_texto.toLowerCase())}: #${k} de su recorrido · ${PRIO[t] ? PRIO[t].corto : '—'}${evaluadoBri(c) ? ` · ✅ ya evaluado en ICE en ${esc(D.mes)}` : ''}${c[8] ? ' · sin ÉPICA (no es «Cliente brigadista»)' : ''} · preventa ${esc(c[4] || '—')} (${esc(c[5] || 'sin frecuencia')})</p>`;
+      const marca = c[11] === 1 ? ' · repite: su preventa también va este día' : c[11] === 2 ? ' · su preventa va los dos días de la zona' : c[11] === 0 ? ' · contrafrecuencia: su preventa no va este día' : '';
+      const nota = `<p class="pc-nota"><b>${esc(r.nombre)}</b> · zona de ${esc(r.dias_texto.toLowerCase())}: #${k} de su recorrido · ${PRIO[t] ? PRIO[t].corto : '—'}${evaluadoBri(c) ? ` · ✅ ya evaluado en ICE en ${esc(D.mes)}` : ''}${c[8] ? ' · sin ÉPICA (no es «Cliente brigadista»)' : ''} · preventa ${esc(c[4] || '—')} (${esc(c[5] || 'sin frecuencia')})${marca}</p>`;
       if (cl) return popupCliente(cl, nota);
       return `<div class="pc"><div class="pc-cab p3"><b>${esc(c[1] || 'Cliente sin nombre')}</b><span class="pc-sap">SAP <strong>${esc(c[0])}</strong></span></div>${enlacesMapa(c[2], c[3])}${nota}</div>`;
     }
@@ -3658,7 +3763,7 @@ const Ice = (function () {
     }
 
     function pintar() {
-      R = rutasCanalBri();
+      R = rutasCanalBri(dia);
       capaDia.clearLayers();
       capaNum.clearLayers();
       estilo();
@@ -3728,7 +3833,7 @@ const Ice = (function () {
           <h3>${esc(r.nombre)} · ${esc(B.dias[d])} ${esc(textoFechaBri(d))}</h3>
           <p>${esc(papelBri(r))} · zona de ${esc(r.dias_texto.toLowerCase())} · ${esc(jefaturasBri(r))} · ${plural(lista.length, 'cliente')}${lista.length > 1 ? ` · recorrido de unos ${metrosTexto(largoBri(r.clientes))} en línea recta de uno a otro` : ''}</p></div></div>
         <h4 class="bri-sub">Clientes P1, P2 y P3 · ${num(lista.length)}</h4>
-        <p class="ice-nota">Primero los P1, luego los P2 y al final los P3. # = su número en el recorrido (el de los puntos del mapa y de la foto del PDF).</p>
+        <p class="ice-nota">Primero los P1, luego los P2 y al final los P3. # = su número en el recorrido (el de los puntos del mapa y de la foto del PDF).${r.visitas && dia !== TODAS_BRI ? ` Contrafrecuencia: este día van los de la zona a los que su preventa no visita hoy; los demás van el ${esc(otroDiaBri(r, d))}. «(R)» = repite: P1 o P2 que se repiten para completar el día (su preventa también va hoy).` : r.visitas ? ' Con «Todas las zonas» salen todos los clientes de la zona; cada día lleva solo su listado (elige el día arriba).' : ''}</p>
         <div class="tabla-scroll"><table class="ice-tabla">
           <thead><tr><th class="izq">#</th><th class="izq">Tipo</th><th class="izq">SAP</th><th class="izq">Cliente</th><th class="izq">Dirección</th><th class="izq">Último ICE</th><th class="izq">Más le quitó</th><th class="izq">ÉPICA</th><th>NG</th><th>FDF</th>${thIce}</tr></thead>
           <tbody>${lista.length ? lista.map(({ c, k }) => { const t = tipoBri(c); return `<tr><td class="izq">${k}</td><td class="izq">${PRIO[t] && t ? `<span class="prio ${PRIO[t].clase}">${PRIO[t].corto}</span>` : '—'}</td><td class="izq">${esc(c[0])}</td><td class="izq">${esc(nombreBri(c))}</td><td class="izq">${esc(direccionBri(c))}</td>${celdaT(iceBri(c))}${celdaT(peorBri(c))}${celdasEpicaHtml(epicaBri(c))}${celdaEvaluadoHtml(c)}</tr>`; }).join('')
@@ -3779,7 +3884,7 @@ const Ice = (function () {
         const top = Object.keys(cuenta).sort((a, b) => cuenta[b] - cuenta[a] || a - b)[0];
         zonas = top != null ? [+top] : [];
       }
-      const lis = new Set(delMes ? zonas.flatMap(i => B.rutas[i].clientes.map(c => c[0])) : []);
+      const lis = new Set(delMes ? zonas.flatMap(i => zonaDiaBri(B.rutas[i], d).clientes.map(c => c[0])) : []);
       const en = ses.filter(e => lis.has(e[2])), fuera = ses.filter(e => !lis.has(e[2]));
       const zona = zonas.map(i => `${B.rutas[i].nombre} · ${diasCortosBri(B.rutas[i])}`).join(' + ');
       return { clave, nombre, zona: zona ? `${zona}${porNombre ? '' : ' *'}` : null, listado: lis.size, en: en.length, promEn: promedioBri(en),
@@ -3793,6 +3898,7 @@ const Ice = (function () {
 
   const tituloAvanceBri = X => `${X.dia} ${partes(X.fecha).d} de ${MESES[partes(X.fecha).m - 1]} de ${partes(X.fecha).a}`;
   const notasAvanceBri = X => [
+    calculadoBri() ? `Zona: la zona calculada (RUTA ICE) donde hizo más ÉPICAs ese día (${X.dia.toLowerCase()}), marcada con *: las zonas calculadas todavía no tienen brigadista asignado. En su zona: ÉPICAs a clientes del listado de ese día de esa zona (sus P1, P2 y P3${X.conPlan ? '' : '; ese día no hay listado'}), de cuántos trae el listado; Fuera: ÉPICAs a clientes que no están en ese listado.` :
     `Zona: la de su nombre en el mapa ICE que se visita ese día (${X.dia.toLowerCase()}); con *, su nombre no está en el mapa o ese día no le toca zona y se toma la zona donde hizo más ÉPICAs. En su zona: ÉPICAs a clientes del listado de esa zona (sus P1, P2 y P3${X.conPlan ? '' : '; ese día no hay listado'}), de cuántos trae el listado; Fuera: ÉPICAs a clientes que no están en ese listado.`,
     'Promedios: calificación promedio de esas ÉPICAs (las de 0 no cuentan). Solo cuentan las ÉPICAs hechas por brigadistas.'];
 
@@ -3812,7 +3918,7 @@ const Ice = (function () {
     const renglones = notasAvanceBri(X).flatMap(n => P.renglonesImg(n, ancho - 2 * P.MARGEN, 11.5));
     const alto = P.CAB + 40 + 66 + 50 + filas.length * P.FILA + 30 + renglones.length * 18 + P.PIE + 10;
     const L = P.lienzo(ancho, alto);
-    P.marco(L, 'Avance brigadistas', `ÉPICAs del ${tituloAvanceBri(X).toLowerCase()}`, `Unidad ${D.unidad} · zonas de brigadistas del mapa ICE`);
+    P.marco(L, 'Avance brigadistas', `ÉPICAs del ${tituloAvanceBri(X).toLowerCase()}`, `Unidad ${D.unidad} · ${calculadoBri() ? "zonas calculadas RUTA ICE" : "zonas de brigadistas del mapa ICE"}`);
     let y = P.seccionImg(L, P.CAB + 40, `ÉPICAs del ${tituloAvanceBri(X).toLowerCase()}`,
       `${plural(X.filas.length, 'brigadista')} · ${num(X.total.en)} en su zona y ${num(X.total.fuera)} fuera`);
     y = P.tablaImg(L, P.MARGEN, y, columnas, filas);
@@ -4020,7 +4126,9 @@ const Ice = (function () {
     if (sigue) { ctx.y = 80; return; }
     const ev = r.clientes.filter(evaluadoBri).length, [p1, p2, p3] = r.prioridades;
     const texto = r.clientes.length
-      ? `Tus clientes P1, P2 y P3${canalBri != null ? ` ${canalTextoBri()}` : ''} de ${D.mes} en tu zona (polígono «${r.mymaps}» del mapa ICE): P1 ${num(p1)} · P2 ${num(p2)} · P3 ${num(p3)}. Es el mismo listado ${r.dias.map(x => losDias(B.dias[x] || DIAS[(x + 1) % 7])).join(' y ')}. Van primero los P1, luego los P2 y al final los P3; # = su número en el recorrido del mapa (orden de visita). ` +
+      ? `Tus clientes P1, P2 y P3${canalBri != null ? ` ${canalTextoBri()}` : ''} de ${D.mes} en tu zona (${origenZonaBri(r)}): P1 ${num(p1)} · P2 ${num(p2)} · P3 ${num(p3)}. ${r.visitas
+          ? `Contrafrecuencia: hoy van los de tu zona a los que su preventa no visita este día; los demás van el ${otroDiaBri(r, d)}. «(R)» = repite: P1 o P2 que se repiten para completar el día (su preventa también va hoy).`
+          : `Es el mismo listado ${r.dias.map(x => losDias(B.dias[x] || DIAS[(x + 1) % 7])).join(' y ')}.`} Van primero los P1, luego los P2 y al final los P3; # = su número en el recorrido del mapa (orden de visita). ` +
         (ev ? `${plural(ev, 'cliente ya está evaluado', 'clientes ya están evaluados')} en ICE en ${D.mes} (palomita verde en la columna ICE ${mesCortoBri().toUpperCase()}): ${ev === 1 ? 'sigue' : 'siguen'} en el listado.` : `Ninguno se ha evaluado en ICE en ${D.mes} todavía.`)
       : `Sin clientes P1, P2 ni P3${canalBri != null ? ` ${canalTextoBri()}` : ''} de ${D.mes} en tu zona.`;
     let y = 88;
@@ -4116,7 +4224,9 @@ const Ice = (function () {
   // d = TODAS_BRI, todas las zonas, cada una con la fecha de su próxima visita
   async function zipBrigadistas(d, avance) {
     const B = D.brigadistas, todas = d === TODAS_BRI, f = partes(todas ? D.hoy : fechaBri(d));
-    const zonas = rutasCanalBri().filter(r => activaBri(r, d)), canal = canalTextoBri().replace(/\s+/g, '');
+    // Cada zona con el listado del día de su PDF (en «Todas las zonas», el de su próxima visita)
+    const zonas = D.brigadistas.rutas.filter(r => activaBri(r, d)).map(r0 => zonaCanalBri(zonaDiaBri(r0, diaFechaBri(r0, d).d)));
+    const canal = canalTextoBri().replace(/\s+/g, '');
     const raiz = limpioArchivo((todas ? `Brigadistas_${D.unidad}_todas_las_zonas_${f.d}_${MESES[f.m - 1]}_${f.a}`
       : `Brigadistas_${D.unidad}_${B.dias[d]}_${f.d}_${MESES[f.m - 1]}_${f.a}`) + (canal ? `_${canal}` : '')), entradas = [], usados = new Map();
     const excel = [];

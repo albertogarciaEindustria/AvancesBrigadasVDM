@@ -624,3 +624,26 @@ body.ck-abierto { overflow: hidden; }
 .bri-epica.bien { color: #1B7A33; }
 .bri-epica.mal { color: #C40000; }
 .bri-epica.pend { color: var(--tinta2); }
+
+/* Partes de cada submétrica en la unidad (reporte ICE completo, /addfullice): pestañas On Premise y Home Market */
+.sub-enlace { padding: 2px 0; border: 0; background: none; font: inherit; font-weight: 700; color: inherit; text-align: left; cursor: pointer;
+  text-decoration: underline; text-decoration-color: var(--gris-marca); text-underline-offset: 4px; }
+.sub-enlace:hover { text-decoration-color: var(--coke); }
+.sub-enlace:focus-visible { outline: 2px solid var(--coke); outline-offset: 2px; }
+.sub-botones { margin-top: 10px; }
+.sub-graf { margin-top: 14px; scroll-margin-top: 80px; }
+.sg-cab { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 13.5px; }
+.sg-lista { list-style: none; margin: 0; padding: 0; }
+.sg-lista li { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(90px, 1fr) 4.6em; align-items: center; gap: 10px;
+  padding: 5px 0; border-bottom: 1px solid var(--gris-2); font-size: 13px; }
+.sg-lista li.sg-n0 .sg-t { font-weight: 700; }
+.sg-lista li.sg-n1 { padding-left: 18px; font-size: 12.5px; color: var(--tinta2); }
+.sg-lista li.sg-n2 { padding-left: 34px; font-size: 12px; color: var(--tinta2); }
+.sg-t { min-width: 0; word-break: break-word; }
+.sg-b { height: 12px; background: var(--gris-1); }
+.sg-b.vacia { background: none; }
+.sg-b i { display: block; height: 100%; background: var(--negro); border-radius: 0 4px 4px 0; }
+.sg-lista li.peor .sg-b i { background: var(--coke); }
+.sg-lista li.peor .sg-t, .sg-lista li.peor .sg-v { color: var(--coke-osc); }
+.sg-v { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media print { .sg-b, .sg-b i { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }

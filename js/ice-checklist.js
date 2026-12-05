@@ -1,6 +1,9 @@
 /* Checklist ICE 2026 por cliente (las reglas viven en Programas/checklist_ice.py
  * y llegan resueltas por formato en el payload "checklist").
  *
+ * También arma las «Submétricas» del reporte ICE completo (/addfullice): al tocar
+ * una barra con ese desglose primero se elige qué ver (vista).
+ *
  * Lo usan las fichas de ice.html (js/ice.js: barras de submétricas y hoja que
  * sube desde abajo) y las hojas descargables «Mis clientes ICE» y «Buscador de
  * clientes» (js/ice-extra.js copia programaChecklist con toString y la corre
@@ -170,6 +173,43 @@ function programaChecklist() {
     return '<div class="ck">' + cab + cuerpo + pie + '</div>';
   }
 
+
+  // ── Submétricas del reporte ICE completo (/addfullice) ──
+  // o = {metrica (nombre), valor (% de la métrica), fecha, partes: [[nombre, nivel, 1 si es conteo]],
+  // valores: [valor de cada parte: % o conteo; null si no aplica]}
+  function valorParte(v, conteo) {
+    if (v == null) return '<span class="ck-gris">—</span>';
+    return conteo ? '<b>' + r1(v) + '</b>' : '<b' + (r1(v) < 100 ? ' class="ck-rojo"' : '') + '>' + r1(v) + '%</b>';
+  }
+  function submetricas(o) {
+    var filas = (o.partes || []).map(function (p, k) {
+      var v = (o.valores || [])[k], conteo = !!p[2];
+      var barra = conteo || v == null ? '' : '<span class="sm-barra" aria-hidden="true"><i style="width:' + Math.max(0, Math.min(100, v)) + '%"></i></span>';
+      return '<li class="sm-n' + Math.min(2, p[1] || 0) + (v == null ? ' sm-na' : '') + '"><span class="sm-t">' + esc(p[0]) + '</span>' + barra
+        + '<span class="sm-v">' + valorParte(v, conteo) + '</span></li>';
+    }).join('');
+    var conteos = (o.partes || []).some(function (p) { return p[2]; });
+    return '<div class="ck"><div class="ck-cab"><p class="ck-kicker">Reporte ICE completo · submétricas</p>'
+      + '<h4>' + esc(o.metrica || '') + '</h4>'
+      + (o.valor != null ? '<p class="ck-res">' + (o.fecha ? 'En su evaluación del ' + esc(fecha(o.fecha)) : 'En su evaluación') + ': <b>' + r1(o.valor) + '%</b> de '
+        + esc(o.metrica || 'la métrica') + '. Abajo, cómo le fue en cada parte.</p>' : '') + '</div>'
+      + (filas ? '<ul class="sm-lista">' + filas + '</ul>' : '<p class="ck-aviso">El reporte no trae partes de esta métrica.</p>')
+      + '<p class="ck-pie">Cumplimiento de cada parte (100% = completo; en rojo, lo que no llegó)'
+      + (conteos ? '; sin %, conteos (por ejemplo, puertas)' : '') + '; — = no aplica a este cliente. Fuente: hoja DetallexCte del reporte ICE completo.</p></div>';
+  }
+  // Lo que sale al tocar una barra: con submétricas (o.sub), primero se elige qué ver
+  // (modo '' = solo la pregunta; 'ck' checklist; 'sub' submétricas); sin ellas, el checklist
+  function vista(o, modo) {
+    if (!o.sub) return html(o);
+    var b = function (m, t, d) {
+      return '<button type="button" data-ver="' + m + '" aria-pressed="' + (modo === m) + '">' + t + '<small>' + d + '</small></button>';
+    };
+    return '<div class="ck-elige" role="group" aria-label="Qué ver de ' + esc(o.metrica || 'la submétrica') + '">'
+      + (modo ? '' : '<p>¿Qué quieres ver de <b>' + esc(o.metrica || 'esta submétrica') + '</b>?</p>')
+      + '<div class="ck-elige-b">' + b('ck', 'Checklist', 'qué vale cada paso') + b('sub', 'Submétricas', 'cómo le fue en cada parte') + '</div></div>'
+      + (modo === 'ck' ? html(o) : modo === 'sub' ? submetricas(o.sub) : '');
+  }
+
   var CSS = [
     '.ck{font-size:13px;line-height:1.45;color:#000;text-align:left}',
     '.ck-cab{padding:0 0 10px;border-bottom:2px solid #000}',
@@ -208,10 +248,29 @@ function programaChecklist() {
     '.ck-calc input:focus{outline:none;border-color:#F40000}',
     '.ck-frase{grid-column:1/-1;margin:0;font-size:13px}',
     '.ck-frase small{display:block;margin-top:2px;font-size:11.5px;color:#6E6E6E}',
-    '.ck-pie{margin:12px 0 0;font-size:11px;color:#6E6E6E}'
+    '.ck-pie{margin:12px 0 0;font-size:11px;color:#6E6E6E}',
+    '.ck-elige{margin:0 0 12px}',
+    '.ck-elige p{margin:0 0 8px;font-size:13.5px}',
+    '.ck-elige-b{display:grid;grid-template-columns:1fr 1fr;gap:8px}',
+    '.ck-elige-b button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:48px;padding:8px 10px;border:2px solid #000;border-radius:0;background:#fff;color:#000;font:inherit;font-size:14px;font-weight:800;text-align:left;cursor:pointer}',
+    '.ck-elige-b button small{font-size:11px;font-weight:600;color:#4D4D4D}',
+    '.ck-elige-b button[aria-pressed="true"]{background:#000;color:#fff}',
+    '.ck-elige-b button[aria-pressed="true"] small{color:#D9D9D9}',
+    '.ck-elige-b button:focus-visible{outline:2px solid #F40000;outline-offset:2px}',
+    '.sm-lista{list-style:none;margin:8px 0 0;padding:0}',
+    '.sm-lista li{display:grid;grid-template-columns:minmax(0,1fr) 34% 4.2em;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #E6E6E6}',
+    '.sm-lista li.sm-n1{padding-left:14px;font-size:12.5px}',
+    '.sm-lista li.sm-n2{padding-left:28px;font-size:12px}',
+    '.sm-lista li.sm-n0 .sm-t{font-weight:800}',
+    '.sm-lista li.sm-na{color:#8C8C8C}',
+    '.sm-t{min-width:0;word-break:break-word}',
+    '.sm-barra{grid-column:2;height:9px;background:#E6E6E6;-webkit-print-color-adjust:exact;print-color-adjust:exact}',
+    '.sm-barra i{display:block;height:100%;background:#000}',
+    '.sm-v{grid-column:3;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}'
   ].join('\n');
 
   return { preparar: preparar, hay: hay, info: info, noAplica: noAplica, html: html, enlazar: enlazar,
-           formato: nombreFormato, pts: pts, css: CSS, conPuntos: conPuntos, frase: frase };
+           formato: nombreFormato, pts: pts, css: CSS, conPuntos: conPuntos, frase: frase,
+           submetricas: submetricas, vista: vista };
 }
 var IceChecklist = programaChecklist();

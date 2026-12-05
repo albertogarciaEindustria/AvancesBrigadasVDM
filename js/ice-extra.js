@@ -470,8 +470,10 @@ button.met:hover .barra,button.met:focus-visible .barra{box-shadow:inset 0 0 0 1
     //  quitó, puntos, formato con que se calificó, formato de la Master Data] o 0, 19 evaluación del mes [fecha, ICE, auditor, ubicación] o 0,
     //  20 ÉPICA del mes [brigadistas, preventa, farmers]: [fecha, calificación, NoGeo, foto de foto] o 0,
     //  21 fecha y 22 ICE de su última evaluación antes del mes, 23 meses con ICE en la ventana de
-    //  prioridad y 24 puntos de prioridad (null fuera del universo)]
-    var D = null, fichaU = null;
+    //  prioridad y 24 puntos de prioridad (null fuera del universo), 25 prioridad oficial del ICE (1-3
+    //  o null), 26 submétricas del reporte ICE completo de esa evaluación (18): [[valor de la métrica,
+    //  [valores de sus partes]] por métrica de D.submetricas[canal]] o 0]
+    var D = null, fichaU = null, fichaC = null;
     var ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
     var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ESC[c]; }); };
     var MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -539,6 +541,17 @@ button.met:hover .barra,button.met:focus-visible .barra{box-shadow:inset 0 0 0 1
     }
 
     var fila = function (k, v) { return v == null || v === '' ? '' : '<dt>' + esc(k) + '</dt><dd>' + v + '</dd>'; };
+    // Submétricas del reporte ICE completo de la evaluación de la ficha para la submétrica i, o null
+    function subFicha(i) {
+      var S = fichaU && D.submetricas && D.submetricas[fichaU[1]], vals = fichaC && fichaC[26];
+      if (!S || !vals) return null;
+      for (var k = 0; k < S.length; k++) {
+        if (S[k][0] !== i || !vals[k]) continue;
+        var alguno = (vals[k][1] || []).some(function (v) { return v != null; });
+        return alguno ? { metrica: D.metricas[i][0], valor: vals[k][0], fecha: fichaU[0], partes: S[k][1], valores: vals[k][1] } : null;
+      }
+      return null;
+    }
     function textoEpica(e) {
       if (!e) return '<span class="gris">Pendiente</span>';
       return '<b>' + dec1(e[1]) + '</b> · ' + esc(fecha(e[0])) + (e[2] ? '<span class="alerta">NoGeo</span>' : '') + (e[3] ? '<span class="alerta">Foto de foto</span>' : '');
@@ -546,7 +559,7 @@ button.met:hover .barra,button.met:focus-visible .barra{box-shadow:inset 0 0 0 1
     function desglose(c, op) {
       var u = c[18];
       if (!u) return '<p class="f-peor ok">Este cliente <b>nunca se ha evaluado en ICE</b>: todavía no hay calificaciones de submétricas.</p>';
-      var perd = perdidos(u), f = falto(u, false), conPts = IceChecklist.conPuntos(u[0]), noCuentan = [];
+      var perd = perdidos(u), f = falto(u, false), conPts = IceChecklist.conPuntos(u[0]), noCuentan = [], conSub = false;
       // Barra = botón: «Enfriador 80% 36/45» y a la derecha los puntos perdidos; al
       // tocarla se despliega debajo el checklist de esa submétrica
       var mets = D.metricas.map(function (m, i) {
@@ -555,6 +568,7 @@ button.met:hover .barra,button.met:focus-visible .barra{box-shadow:inset 0 0 0 1
         if (conPts && IceChecklist.noAplica(u[1], u[6], i)) { noCuentan.push(m[0]); return ''; }
         var inf = IceChecklist.info(u[1], u[6], i, v, u[0]);
         var p = inf ? inf.perdidos : perd[i];
+        if (subFicha(i)) conSub = true;
         return '<button type="button" class="met' + (u[4] === i ? ' peor' : '') + '" data-i="' + i + '" aria-expanded="false" aria-controls="ck-' + i + '"><span class="ico">' + m[2] + '</span>'
           + '<span class="barra"><i style="width:' + Math.max(0, Math.min(100, v)) + '%"></i><em>' + esc(inf ? m[1] : m[0]) + '</em>'
           + '<span class="pts">' + Math.round(v) + '%' + (inf ? ' ' + IceChecklist.pts(inf.ganados) + '/' + IceChecklist.pts(inf.total) : '') + '</span></span>'
@@ -572,7 +586,8 @@ button.met:hover .barra,button.met:focus-visible .barra{box-shadow:inset 0 0 0 1
           + '<p class="nota">' + (conPts
             ? 'En cada barra: porcentaje de la submétrica y los puntos que sumó de su total (puntos del manual ICE 2026 para un cliente <b>' + esc(IceChecklist.formato(u[1], u[6])) + '</b>); a la derecha, los que perdió.'
             : 'Porcentaje de cada submétrica y, a la derecha, los puntos aproximados que le quitó: esta evaluación es de antes de las reglas de hoy.')
-          + ' <b>Toca una barra para ver su checklist</b>: lo que vale cada paso y, en SOCI y SOVI, cuántos frentes faltan.</p>' : '');
+          + (conSub ? ' <b>Toca una barra para ver su checklist o sus submétricas</b>: el checklist dice lo que vale cada paso y, en SOCI y SOVI, cuántos frentes faltan; las submétricas (reporte ICE completo), cómo le fue en cada parte.</p>'
+            : ' <b>Toca una barra para ver su checklist</b>: lo que vale cada paso y, en SOCI y SOVI, cuántos frentes faltan.</p>') : '');
     }
 
     // HTML de la ficha (sin la barra de navegación). op = { ubicacion: sección
@@ -583,6 +598,7 @@ button.met:hover .barra,button.met:focus-visible .barra{box-shadow:inset 0 0 0 1
       op = op || {};
       var m = c[19], ep = c[20] || [0, 0, 0];
       fichaU = c[18] || null;
+      fichaC = c;
       var conCoord = c[3] != null && c[4] != null;
       var ll = conCoord ? (+c[3]) + ',' + (+c[4]) : '';
       // Semana del mes en que más veces lo ha evaluado el auditor
@@ -598,7 +614,7 @@ button.met:hover .barra,button.met:focus-visible .barra{box-shadow:inset 0 0 0 1
         + fila('Ruta de preventa', c[7] ? esc(c[7]) + (c[8] ? ' · ' + frecuencia(c[8]) : '') : '')
         + fila('Farmer', c[9] ? esc(c[9]) + (c[10] ? ' · ' + frecuencia(c[10]) : '') : '<span class="gris">Sin farmer</span>');
       var tipo = op.tipos ? textoTipo(c[2]) : '';
-      return '<div class="f-cab p' + c[2] + '"><p class="f-tipo">' + TIPO[c[2]]
+      return '<div class="f-cab p' + c[2] + '"><p class="f-tipo">' + TIPO[c[2]] + (c[25] ? ' · P' + c[25] + ' oficial' : '')
         + (m ? ' · ya evaluado en ' + esc(D.mes) : ' · sin ICE en ' + esc(D.mes)) + '</p>'
         + '<h2>' + esc(c[1] || 'Cliente sin nombre') + '</h2><p class="f-sap">SAP <b>' + esc(c[0]) + '</b></p>'
         + (tipo ? '<p class="f-desc">' + tipo + '</p>' : '') + '</div>'
@@ -613,7 +629,8 @@ button.met:hover .barra,button.met:focus-visible .barra{box-shadow:inset 0 0 0 1
              : fila('Última evaluación', c[18] ? esc(fecha(c[18][0])) + ' · ICE ' + dec1(c[18][2]) : '<span class="gris">Nunca</span>'))
         + fila('Promedio ICE antes de ' + D.mes, c[17] != null ? dec1(c[17]) : '')
         + fila('Puntos de prioridad', c[24] != null ? '<b>' + c[24] + '</b> <span class="gris">(' + c[23] + ' de ' + D.prioridad.meses_ventana
-             + ' meses con ICE' + (c[12] ? ' + 1 por ' + esc(D.prioridad.mes_anterior) : '') + ')</span>' : '')
+             + ' meses con ICE' + (c[12] ? ' + 1 por ' + esc(D.prioridad.mes_anterior) : '') + (c[25] ? ' + 1 por ser P' + c[25] + ' oficial' : '') + ')</span>' : '')
+        + fila('Clasificación oficial ICE', c[25] ? '<span class="bola p' + c[25] + '" style="vertical-align:-2px;margin-right:6px"></span><b>P' + c[25] + ' oficial</b> <span class="gris">(reporte ICE completo)</span>' : '')
         + fila('Semana del mes', semana)
         + fila('ÉPICA de ' + D.mes, ['Brigadistas', 'Preventa', 'Farmers'].map(function (q, k) {
           return '<span class="ep">' + q + ': ' + textoEpica(ep[k]) + '</span>';
@@ -621,21 +638,32 @@ button.met:hover .barra,button.met:focus-visible .barra{box-shadow:inset 0 0 0 1
         + '</dl></section>';
     }
 
-    // Abre o cierra, bajo su barra, el checklist de la submétrica de un botón .met
-    function alternar(b) {
+    // Abre o cierra, bajo su barra, el checklist de la submétrica de un botón .met; si hay
+    // submétricas del reporte completo, primero se elige qué ver (IceChecklist.vista)
+    function datosCk(i) {
+      return { ci: fichaU[1], fmt: fichaU[6], fmtMaster: fichaU[7], i: i, pct: fichaU[3][i],
+               fecha: fichaU[0], metrica: D.metricas[i][0], sub: subFicha(i) };
+    }
+    function alternar(b, modo) {
       var i = +b.getAttribute('data-i'), caja = document.getElementById('ck-' + i), abierto = b.getAttribute('aria-expanded') === 'true';
-      if (!abierto && !caja.innerHTML) {
-        caja.innerHTML = IceChecklist.html({ ci: fichaU[1], fmt: fichaU[6], fmtMaster: fichaU[7], i: i, pct: fichaU[3][i],
-                                             fecha: fichaU[0], metrica: D.metricas[i][0] });
-      }
+      if (!abierto && (!caja.innerHTML || modo)) caja.innerHTML = IceChecklist.vista(datosCk(i), modo || '');
       caja.hidden = abierto;
       b.setAttribute('aria-expanded', abierto ? 'false' : 'true');
     }
     // Una sola vez por contenedor de la ficha: barras y calculadoras SOCI/SOVI
     function enlazar(raiz) {
       raiz.addEventListener('click', function (ev) {
-        var b = ev.target;
-        while (b && b !== raiz && !(b.getAttribute && b.getAttribute('data-i') !== null)) b = b.parentNode;
+        var b = ev.target, ver = null;
+        while (b && b !== raiz && !(b.getAttribute && b.getAttribute('data-i') !== null)) {
+          if (!ver && b.getAttribute && b.getAttribute('data-ver') !== null) ver = b;
+          b = b.parentNode;
+        }
+        if (ver && fichaU) {                    // Checklist o Submétricas dentro de la caja
+          var caja = ver;
+          while (caja && caja !== raiz && !/(^|\s)ck-sitio(\s|$)/.test(caja.className || '')) caja = caja.parentNode;
+          if (caja && caja !== raiz) caja.innerHTML = IceChecklist.vista(datosCk(+caja.id.slice(3)), ver.getAttribute('data-ver'));
+          return;
+        }
         if (!b || b === raiz || !fichaU) return;
         alternar(b);
       });
@@ -645,7 +673,7 @@ button.met:hover .barra,button.met:focus-visible .barra{box-shadow:inset 0 0 0 1
     function abrirPeor(raiz) {
       if (!fichaU || fichaU[4] == null) return;
       var b = raiz.querySelector('button.met[data-i="' + fichaU[4] + '"]');
-      if (b && b.getAttribute('aria-expanded') !== 'true') alternar(b);
+      if (b && b.getAttribute('aria-expanded') !== 'true') alternar(b, 'ck');
     }
 
     return { preparar: preparar, esc: esc, r1: r1, dec1: dec1, plural: plural, celdaCalor: celdaCalor, falto: falto,
@@ -1064,12 +1092,15 @@ button.met:hover .barra,button.met:focus-visible .barra{box-shadow:inset 0 0 0 1
       const ult = e ? [e[5], e[4], e[6], e[7], e[8], e[9], e[16] || '', e[17] || ''] : (c[17] || 0);
       const mes = e ? [e[5], e[6], e[13] || '', e[12] || ''] : 0;
       const ep = [epica(D.epica, sap), epica(D.epica_preventa, sap), epica(D.epica_farmers, sap)];
+      // Submétricas del reporte ICE completo, solo si son de la misma evaluación que la ficha
+      const S = ult && D.desglose_completo && D.desglose_completo[['Traditional', 'OnPremise'][ult[1]]];
+      const sub = S && S.clientes[sap] && S.clientes[sap][0] === ult[0] ? S.clientes[sap][1] : 0;
       const r = c
         ? [sap, c[1] || '', c[4], c[2], c[3], c[13] || '', D.zonas[c[5]] || '', limpio(c[6]), c[7] || '', c[19] || '', c[20] || '',
            c[18] != null ? c[18] : (ult ? ult[1] : null), c[9], c[8], c[14] || 0, c[15] || 0, c[16] || 0, c[12], ult, mes, ep,
-           c[10] || '', c[11], c[21], c[22]]
+           c[10] || '', c[11], c[21], c[22], c[23] || null, sub]
         : [sap, e[1] || '', e[11] || 0, e[2], e[3], '', D.zonas[e[10]] || '', limpio(e[14]), '', e[15] || '', '',
-           e[4], null, null, 0, 0, 0, null, ult, mes, ep, '', null, null, null];
+           e[4], null, null, 0, 0, 0, null, ult, mes, ep, '', null, null, null, null, sub];
       if (r[3] == null && lat != null) { r[3] = lat; r[4] = lon; }
       indice.set(sap, clientes.length);
       clientes.push(r);
@@ -1081,6 +1112,11 @@ button.met:hover .barra,button.met:focus-visible .barra{box-shadow:inset 0 0 0 1
       metricas: D.metricas.map(m => [m.nombre, CORTO_HOJA[m.id] || m.nombre, Ice.util.svgIcono(m.id)]),
       canales: D.canales.map(n => n === 'Traditional' ? 'Home Market' : n),   // como las pestañas del sitio
       pesos: D.canales.map(n => (D.desglose && D.desglose.pesos && D.desglose.pesos[n]) || []),
+      // Partes de cada métrica del reporte ICE completo por canal (índice de D.canales): [[i, [[nombre, nivel, conteo]]]]
+      submetricas: ['Traditional', 'OnPremise'].map(k => {
+        const S = D.desglose_completo && D.desglose_completo[k];
+        return S ? S.metricas.map(m => [m.i, m.partes.map(p => [p[0], p[1], p[2]])]) : null;
+      }),
     };
     return { cliente, clientes, comunes, porSap, limpio };
   }
