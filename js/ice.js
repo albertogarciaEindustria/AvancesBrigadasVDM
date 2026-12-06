@@ -2317,6 +2317,7 @@ const Ice = (function () {
       canalPropio: true,
       proximo: true,                       // botón «Clientes hoy calculados para próximo mes» (D.proximo)
       otro: 'su farmer', listaOtro: 'la lista del farmer',   // clientes compartidos (r.cedidos)
+      iCliente: 6, iEvaluado: 14,          // ruta del cliente en clientes[] y en evaluados[] (carpetas Maps y Clientes_ya_evaluados)
     },
     farmers: {
       datos: () => D.farmers, semana: () => D.farmers_semana, epica: () => D.epica_farmers || {},
@@ -2332,6 +2333,7 @@ const Ice = (function () {
       carpetaUnica: 'Farmers',             // ZIP sin carpeta por jefatura: un farmer abarca varias
       proximo: true,                       // el mismo botón de próximo mes que Preventa
       otro: 'su preventa', listaOtro: 'la lista de la preventa',
+      iCliente: 19, iEvaluado: 15,         // clave de farmer del cliente en clientes[] y en evaluados[]
     },
   };
   // Farmers, vista Zona y cercanos (crearVistaCercanos): sus PDF agregan los cercanos
@@ -2341,6 +2343,8 @@ const Ice = (function () {
   let vistasRuta = {};
   // Clientes que el mismo día visitan su preventa y su farmer (_reparto_compartidos en publica_ice.py)
   const AYUDA_COMPARTIDOS = '<b>Clientes compartidos entre preventa y farmer:</b> un cliente prioridad 1, 2 o 3 que el mismo día visitan su preventa y su farmer va en la lista de solo uno de los dos, para que ese día no vayan los dos al mismo: la primera vez que coinciden en la semana se reparten <b>mitad y mitad</b> (por tipo: si son 10 P1, 5 y 5) y, si vuelven a coincidir en la misma semana, se cambian (cada quien lleva los que la vez anterior llevó el otro).';
+  // Carpetas Maps y Clientes_ya_evaluados del ZIP (pdfRutas)
+  const AYUDA_MAPS_EVALUADOS = V => `También van la carpeta <b>Maps</b>, con <b>un Excel por ${esc(V.uno)}</b> con todo su universo ICE (prioridad 1, 2, 3 y no prioritarios, de todos sus días) listo para subirlo a Google My Maps: SAP, cliente, dirección, código postal, Latitude, Longitude, prioridad, frecuencia, último ICE, cuántas veces lo han evaluado, si lo evaluaron el mes anterior y si ya lo evaluaron este mes, lo que más le afectó, si tuvo ÉPICA de ${esc(V.quien)} este mes (calificación y fecha) y si tuvo NG o FDF; y la carpeta <b>Clientes_ya_evaluados</b>, con <b>un PDF por ${esc(V.uno)}</b>: sus clientes ya evaluados en ${esc(D.mes)} con su calificación, lo que más le quitó y su ÉPICA y, abajo, por canal (Home Market y On Premise), su promedio ICE, una gráfica con el promedio de cada submétrica y qué parte falló de cada submétrica que quitó puntos (reporte ICE completo). Estas dos carpetas traen ${V.carpetaUnica ? `todos los ${esc(V.varios)}, no solo los del día` : `todas las ${esc(V.varios)} de la jefatura, no solo las del día`}.`;
   // SAP de una ruta que ese día lleva el otro grupo (r.cedidos), solo los del canal elegido
   const canalSap = s => porSapCliente[s] ? porSapCliente[s][18] : null;
   const cedidosDe = rutas => rutas.reduce((a, r) => a + (r.cedidos || []).length, 0);
@@ -2418,7 +2422,7 @@ const Ice = (function () {
           <span class="poli-rutas-tit">${esc(V.listaDias)}:</span>
           ${(S ? S.dias : []).map((d, i) => `<button type="button" class="ice-btn sec" data-pdf-dia="${i}">${svgIcono('imprimir')}${esc(d.dia)}${d.hoy ? ' · hoy' : d.dia === M.dia ? ' · mañana' : ''}</button>`).join('')}
         </div>
-        <p class="mapa-ayuda">${V.carpetaUnica ? `Cada botón baja un <b>ZIP con una sola carpeta, ${esc(V.carpetaUnica)}</b> (no se separa por jefatura: un ${esc(V.uno)} abarca varias). Dentro: ` : 'Cada botón baja un <b>ZIP con una carpeta por jefatura</b>, para mandarle a cada jefatura lo suyo. Dentro de cada una: '}la carpeta <b>PDF</b>, con <b>un PDF por ${esc(V.uno)}</b> para que cada ${esc(V.quienUno)} se lleve su hoja; la carpeta <b>Tablas_PNG</b>, con la tabla de cada ${esc(V.uno)} en imagen (para mandarla por chat), y <b>Todas_las_tablas.pdf</b>, con las hojas de ${V.carpetaUnica ? 'todos los' : 'todas sus'} ${esc(V.varios)} juntas (una hoja por ${esc(V.uno)}, con sus QR y semanas de prioridad 3), para imprimirlas de una vez, y un <b>Excel para Google My Maps</b> (Clientes_….xlsx) con los clientes de esas hojas: SAP, cliente, prioridad, visitas en meses anteriores, ${esc(V.uno)}, frecuencia, Latitude, Longitude, último ICE y lo que más le afectó. Todo sale con lo que elijas en los botones (día${V.porCanal ? ', canal' : ''}). En la hoja de cada ${esc(V.uno)} van los clientes <b>prioridad 1, 2 y 3</b> que visita ese día y que aún no tienen ICE en ${esc(D.mes)}, con su canal (On Premise o Home Market) y la submétrica que más puntos le quitó a cada uno en su última evaluación y, arriba, qué es cada tipo de cliente. Si cabe en la hoja, abajo va la <b>ubicación de los clientes prioridad 1 y 2</b>: nombre, SAP y un QR que abre su ubicación en Google Maps; debajo, si también cabe, las <b>semanas de los clientes prioridad 3</b>: SAP, nombre y la semana del mes en que más veces los ha evaluado el auditor. Los ya evaluados en el mes no se imprimen, ni los no prioritarios (sin ICE en ${esc(D.prioridad.ventana)}). En los PDF la ÉPICA del mes es solo la hecha por ${esc(V.quien)}; en esta página se ve la de brigadistas.${esc(V.nota)} ${AYUDA_COMPARTIDOS}</p>
+        <p class="mapa-ayuda">${V.carpetaUnica ? `Cada botón baja un <b>ZIP con una sola carpeta, ${esc(V.carpetaUnica)}</b> (no se separa por jefatura: un ${esc(V.uno)} abarca varias). Dentro: ` : 'Cada botón baja un <b>ZIP con una carpeta por jefatura</b>, para mandarle a cada jefatura lo suyo. Dentro de cada una: '}la carpeta <b>PDF</b>, con <b>un PDF por ${esc(V.uno)}</b> para que cada ${esc(V.quienUno)} se lleve su hoja; la carpeta <b>Tablas_PNG</b>, con la tabla de cada ${esc(V.uno)} en imagen (para mandarla por chat), y <b>Todas_las_tablas.pdf</b>, con las hojas de ${V.carpetaUnica ? 'todos los' : 'todas sus'} ${esc(V.varios)} juntas (una hoja por ${esc(V.uno)}, con sus QR y semanas de prioridad 3), para imprimirlas de una vez, y un <b>Excel para Google My Maps</b> (Clientes_….xlsx) con los clientes de esas hojas: SAP, cliente, prioridad, visitas en meses anteriores, ${esc(V.uno)}, frecuencia, Latitude, Longitude, último ICE y lo que más le afectó. ${AYUDA_MAPS_EVALUADOS(V)} Todo sale con lo que elijas en los botones (día${V.porCanal ? ', canal' : ''}). En la hoja de cada ${esc(V.uno)} van los clientes <b>prioridad 1, 2 y 3</b> que visita ese día y que aún no tienen ICE en ${esc(D.mes)}, con su canal (On Premise o Home Market) y la submétrica que más puntos le quitó a cada uno en su última evaluación y, arriba, qué es cada tipo de cliente. Si cabe en la hoja, abajo va la <b>ubicación de los clientes prioridad 1 y 2</b>: nombre, SAP y un QR que abre su ubicación en Google Maps; debajo, si también cabe, las <b>semanas de los clientes prioridad 3</b>: SAP, nombre y la semana del mes en que más veces los ha evaluado el auditor. Los ya evaluados en el mes no se imprimen, ni los no prioritarios (sin ICE en ${esc(D.prioridad.ventana)}). En los PDF la ÉPICA del mes es solo la hecha por ${esc(V.quien)}; en esta página se ve la de brigadistas.${esc(V.nota)} ${AYUDA_COMPARTIDOS}</p>
         ${tiposCliente(false)}
         <div class="mapa-controles">
           <div class="segmento" role="group" aria-label="Día de ${esc(V.losVarios)}">
@@ -2719,7 +2723,7 @@ const Ice = (function () {
           <span class="poli-rutas-tit">${esc(V.listaDias)}:</span>
           ${S.dias.map((d, i) => `<button type="button" class="ice-btn sec" data-pdf-dia="${i}">${svgIcono('imprimir')}${esc(d.dia)}${d.hoy ? ' · hoy' : d.dia === M.dia ? ' · mañana' : ''}</button>`).join('')}
         </div>
-        <p class="mapa-ayuda">La idea es que, el mismo día, cada farmer trabaje <b>otra sección además de su recorrido</b>. A cada farmer, cada día, se le asignan <b>${num(K.p1)} clientes prioridad 1 y ${num(K.p2)} prioridad 2</b> que aún no tienen ICE en ${esc(D.mes)} y que <b>ese día no visita la preventa (su frecuencia), un brigadista (su listado del día) ni otro farmer</b> (◆ en el mapa): los más cercanos a su recorrido, a no más de ${num(K.margen_max)} m (si ni así llega, se queda con los que haya); nunca clientes de su propio recorrido. Su <b>zona de trabajo</b> (línea punteada) es el polígono que encierra su recorrido del día y esos clientes; si en ella hay <b>clientes prioridad 3 cuya semana a evaluar es la de ese día</b> (la semana del mes en que más se les ha evaluado), también se le asignan, hasta ${num(K.p3)}. Se reparten de lo más cercano a lo más lejano <b>de su recorrido</b> (el camino que une a sus clientes en orden), así ningún cliente se repite: cada uno va con el farmer que pasa más cerca de él. Con el botón de canal se buscan solo entre los de ese canal. Cada botón baja un <b>ZIP con una sola carpeta, Farmers</b> (no se separa por jefatura: un farmer abarca varias) y, dentro, la carpeta <b>PDF</b> con <b>un PDF por farmer</b>, la carpeta <b>Tablas_PNG</b> con sus tablas en imagen, <b>Todas_las_tablas.pdf</b> con las hojas de todos los farmers juntas (una hoja por farmer, con sus QR y semanas de prioridad 3) y un <b>Excel para Google My Maps</b> (Clientes_….xlsx) con los clientes de esas hojas y sus cercanos. Cada PDF lleva sus clientes prioridad 1, 2 y 3 del día (con su canal, On Premise o Home Market) y, aparte, sus <b>clientes cercanos, aclarando que están cerca de su ruta pero no en ella</b>; la ubicación con QR también los incluye (si no caben todos los QR en la hoja, van al menos los de los cercanos). En los PDF la ÉPICA del mes es solo la hecha por farmers; en esta página se ve la de brigadistas.</p>
+        <p class="mapa-ayuda">La idea es que, el mismo día, cada farmer trabaje <b>otra sección además de su recorrido</b>. A cada farmer, cada día, se le asignan <b>${num(K.p1)} clientes prioridad 1 y ${num(K.p2)} prioridad 2</b> que aún no tienen ICE en ${esc(D.mes)} y que <b>ese día no visita la preventa (su frecuencia), un brigadista (su listado del día) ni otro farmer</b> (◆ en el mapa): los más cercanos a su recorrido, a no más de ${num(K.margen_max)} m (si ni así llega, se queda con los que haya); nunca clientes de su propio recorrido. Su <b>zona de trabajo</b> (línea punteada) es el polígono que encierra su recorrido del día y esos clientes; si en ella hay <b>clientes prioridad 3 cuya semana a evaluar es la de ese día</b> (la semana del mes en que más se les ha evaluado), también se le asignan, hasta ${num(K.p3)}. Se reparten de lo más cercano a lo más lejano <b>de su recorrido</b> (el camino que une a sus clientes en orden), así ningún cliente se repite: cada uno va con el farmer que pasa más cerca de él. Con el botón de canal se buscan solo entre los de ese canal. Cada botón baja un <b>ZIP con una sola carpeta, Farmers</b> (no se separa por jefatura: un farmer abarca varias) y, dentro, la carpeta <b>PDF</b> con <b>un PDF por farmer</b>, la carpeta <b>Tablas_PNG</b> con sus tablas en imagen, <b>Todas_las_tablas.pdf</b> con las hojas de todos los farmers juntas (una hoja por farmer, con sus QR y semanas de prioridad 3) y un <b>Excel para Google My Maps</b> (Clientes_….xlsx) con los clientes de esas hojas y sus cercanos. ${AYUDA_MAPS_EVALUADOS(V)} Cada PDF lleva sus clientes prioridad 1, 2 y 3 del día (con su canal, On Premise o Home Market) y, aparte, sus <b>clientes cercanos, aclarando que están cerca de su ruta pero no en ella</b>; la ubicación con QR también los incluye (si no caben todos los QR en la hoja, van al menos los de los cercanos). En los PDF la ÉPICA del mes es solo la hecha por farmers; en esta página se ve la de brigadistas.</p>
         ${tiposCliente(false)}
         <div class="mapa-controles">
           <div class="segmento dias" role="group" aria-label="Día en el mapa">
@@ -3228,6 +3232,282 @@ const Ice = (function () {
   const frecuenciaDe = (V, sap) => { const c = porSapCliente[sap]; return c ? (V.frecuencia === 'ZPV' ? c[7] : c[20]) || '' : ''; };
   const nombreExcelMyMaps = (...partes) => `${limpioArchivo(['Clientes', ...partes].join('_'))}.xlsx`;
 
+  // ── Carpetas Maps y Clientes_ya_evaluados del ZIP de Preventa y Farmers ──
+  // Pedido del usuario (2026-12-05). En cada carpeta de jefatura (Farmers: en su carpeta única) y
+  // para TODAS las rutas (o farmers) de la semana, no solo las que traen hoja ese día:
+  //   Maps/                   un Excel por ruta con todo su universo ICE para Google My Maps
+  //   Clientes_ya_evaluados/  un PDF por ruta: cómo les fue a sus clientes ya evaluados en el mes
+  // Ruta de un cliente: su ruta de preventa o su clave de farmer (V.iCliente en clientes[],
+  // V.iEvaluado en evaluados[]: la de la Master Data). Con el botón de canal, solo ese canal.
+  const textoRuta = (V, v) => String(v == null ? '' : v).trim() || (V.frecuencia === 'ZPV' ? 'Sin ruta' : '');
+  const rutaDeCliente = (V, c) => textoRuta(V, c[V.iCliente]);
+  const rutaDeEvaluado = (V, e) => textoRuta(V, e[V.iEvaluado] != null ? e[V.iEvaluado] : (porSapCliente[e[0]] || [])[V.iCliente]);
+
+  // Todas las rutas (o farmers) de la semana con su jefatura: la del día del ZIP o, si ese día
+  // no sale, la que más veces trae en la semana (como la hoja «Mis clientes ICE»)
+  function jefaturaRutas(V, R) {
+    const cuenta = new Map(), salida = new Map(), S = V.semana() || {};
+    for (const d of S.dias || []) {
+      // dias[].rutas trae todas las rutas del día (con líneas); dias[].ice, solo las que llevan P1–P3
+      const filas = d.rutas && S.rutas ? d.rutas.map(f => [(S.rutas[f[0]] || {}).codigo, f[1]]) : d.ice || [];
+      for (const [codigo, jef] of filas) {
+        if (!codigo) continue;
+        if (!cuenta.has(codigo)) cuenta.set(codigo, {});
+        if (jef) cuenta.get(codigo)[jef] = (cuenta.get(codigo)[jef] || 0) + 1;
+      }
+    }
+    for (const r of R.rutas) salida.set(r.codigo, r.jefatura || SIN_JEFATURA);
+    for (const [codigo, x] of cuenta) {
+      if (!salida.has(codigo)) salida.set(codigo, Object.keys(x).sort((a, b) => x[b] - x[a] || a.localeCompare(b))[0] || SIN_JEFATURA);
+    }
+    return salida;
+  }
+
+  // Excel de Maps: muy sencillo, para que My Maps lo tome directo (una hoja, el encabezado en la
+  // primera fila, un cliente por fila; Latitude y Longitude en inglés para que reconozca solo la
+  // ubicación). Todo su universo ICE: P1, P2, P3 y no prioritarios, de todos sus días.
+  const TIPO_MAPS = { 1: 'P1', 2: 'P2', 3: 'P3', 4: 'No prioritario' };
+  const columnasMaps = V => ['SAP', 'Cliente', 'Dirección', 'Código postal', 'Latitude', 'Longitude', 'Prioridad',
+    `Frecuencia ${V.frecuencia}`, 'Último ICE', 'Veces evaluado en ICE', `¿Evaluado en ${D.prioridad.mes_anterior}?`,
+    `¿Ya evaluado en ${D.mes}?`, 'Lo que más le afectó (último ICE)', `ÉPICA ${V.quienUno} en ${D.mes}`,
+    'Calificación ÉPICA', 'Fecha ÉPICA', 'NG', 'FDF']
+    .map((titulo, i) => ({ titulo, ancho: [12, 34, 36, 12, 12, 12, 14, 14, 10, 12, 16, 16, 26, 16, 12, 12, 8, 8][i] }));
+  const fechaDma = iso => { const { a, m, d } = partes(iso); return `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${a}`; };
+  // Fila de un cliente (c de D.clientes). Último ICE y lo que más le afectó: su evaluación más
+  // reciente (clientes[17], la de este mes si ya se evaluó); veces evaluado: las de meses
+  // anteriores (clientes[8] + [9], todo el histórico) más las de este mes; ÉPICA: la del grupo
+  // de la vista (preventa o farmers), como en los PDF
+  function filaMaps(V, c) {
+    const sap = c[0], u = c[17], evs = porSapEval[sap] || [], e = V.epica()[sap];
+    return [sap, c[1] || '', c[13] || '', c[24] || '', c[2], c[3], TIPO_MAPS[c[4]] || '', frecuenciaDe(V, sap),
+            dec1Num(u ? u[2] : null), (c[8] || 0) + (c[9] || 0) + evs.length, c[9] ? 'Sí' : 'No', evs.length ? 'Sí' : 'No',
+            u ? nombrePeor(u) : 'Sin evaluaciones', e ? 'Sí' : 'No', e ? dec1Num(e[1]) : null, e ? fechaDma(e[0]) : '',
+            e ? (e[2] ? 'Sí' : 'No') : '', e ? (e[3] ? 'Sí' : 'No') : ''];
+  }
+  // Por prioridad y nombre; los que no tienen coordenadas, al final (My Maps no los puede ubicar)
+  const ordenMaps = lista => lista.slice().sort((a, b) => (a[2] == null || a[3] == null) - (b[2] == null || b[3] == null)
+    || (a[4] || 9) - (b[4] || 9) || String(a[1] || '').localeCompare(String(b[1] || ''), 'es'));
+
+  // ── PDF de clientes ya evaluados de una ruta ──
+  // Sus evaluaciones ICE del mes (de cualquier día), de la calificación más baja a la más alta,
+  // como las listas: tipo, SAP, cliente, canal, fecha, ICE en mapa de calor (como la hoja «Mis
+  // clientes ICE»: verde 85+, naranja 70–84.9, rojo < 70), lo que más le quitó y la ÉPICA del
+  // grupo de la vista. Abajo, por canal: el promedio ICE de la ruta, una gráfica de barras con el
+  // promedio de cada submétrica (en rojo la que más puntos quita) y, de cada submétrica que quitó
+  // puntos, qué partes fallaron: promedio de cada parte en las evaluaciones de la ruta que trae el
+  // reporte ICE completo (D.desglose_completo, de FullICEHistorico.db, /addfullice).
+  function mezclaRgb(a, b, t) {
+    t = Math.max(0, Math.min(1, t));
+    return `rgb(${[0, 1, 2].map(k => Math.round(a[k] + (b[k] - a[k]) * t)).join(',')})`;
+  }
+  function calorIce(v) {
+    const r = dec1Num(v);
+    if (r >= 85) return { fondo: mezclaRgb([40, 140, 60], [8, 84, 32], (r - 85) / 20), tinta: BLANCO };
+    if (r >= 70) return { fondo: mezclaRgb([239, 108, 0], [255, 183, 77], (r - 70) / 15), tinta: NEGRO };
+    return { fondo: mezclaRgb([244, 0, 0], [122, 0, 0], (70 - r) / 30), tinta: BLANCO };
+  }
+  // Puntos que quitó cada submétrica en una evaluación de D.evaluados: los oficiales de su
+  // formato (checklist ICE) o, si no, los de los pesos estimados (como las fichas); null si no
+  // trae dato o no cuenta en su formato
+  function perdidosEv(e) {
+    const ci = e[4], fecha = e[5], mets = e[7], fmt = e[16] || '';
+    const perd = perdidosDe(ci, mets), conPts = IceChecklist.conPuntos(fecha);
+    return mets.map((v, i) => {
+      if (v == null || (conPts && IceChecklist.noAplica(ci, fmt, i))) return null;
+      const inf = IceChecklist.info(ci, fmt, i, v, fecha);
+      return inf ? inf.perdidos : perd[i];
+    });
+  }
+  const promedio = vs => { const x = vs.filter(v => v != null); return x.length ? x.reduce((a, v) => a + v, 0) / x.length : null; };
+  const peorEv = e => e[8] != null ? CORTO[D.metricas[e[8]].id] || D.metricas[e[8]].nombre
+    : e[7].some(v => v != null) ? 'Todo al 100%' : 'Sin desglose';
+  // Nombre de una parte del reporte completo sin repetir el de la parte de la que cuelga
+  // («Precio CCNS SS Disponibilidad» bajo «Precio CCNS SS» → «Disponibilidad»)
+  function nombreParte(nombre, padre) {
+    if (!padre || !nombre.startsWith(padre) || nombre.length <= padre.length) return nombre;
+    return nombre.slice(padre.length).replace(/^[\s\-–:]+/, '') || nombre;
+  }
+
+  // Partes de la submétrica i que fallaron en las evaluaciones `evs` (todas de un canal y con
+  // reporte completo): las principales debajo de 100%, de la más baja a la más alta, y debajo de
+  // cada una sus partes debajo de 100% (hasta 3, las más bajas). Los conteos (puertas) no van.
+  // [{nombre, prom, nivel, peor}] o null si el reporte no trae partes de esa submétrica.
+  const MAX_HIJAS = 3;
+  function partesFallaron(S, i, evs) {
+    const k = S.metricas.findIndex(m => m.i === i);
+    if (k < 0 || !S.metricas[k].partes.length) return null;
+    const partes = S.metricas[k].partes.map(([nombre, nivel, conteo], j) => {
+      const vs = evs.map(e => { const v = S.clientes[e[0]][1][k]; return v ? v[1][j] : null; });
+      return { nombre, nivel, conteo, j, prom: promedio(vs) };
+    });
+    // Padre de cada parte: la anterior más cercana con menos sangría
+    partes.forEach((p, j) => { for (let q = j - 1; q >= 0 && p.nivel; q--) if (partes[q].nivel < p.nivel) { p.padre = partes[q]; break; } });
+    const falla = p => !p.conteo && p.prom != null && dec1Num(p.prom) < 100;
+    const principales = partes.filter(p => falla(p) && (!p.padre || !falla(p.padre))).sort((a, b) => a.prom - b.prom || a.j - b.j);
+    const salida = [];
+    principales.forEach((p, n) => {
+      salida.push({ nombre: p.nombre, prom: p.prom, nivel: 0, peor: n === 0 });
+      partes.filter(h => h.padre === p && falla(h)).sort((a, b) => a.prom - b.prom || a.j - b.j).slice(0, MAX_HIJAS)
+        .forEach(h => salida.push({ nombre: nombreParte(h.nombre, p.nombre), prom: h.prom, nivel: 1 }));
+    });
+    return salida;
+  }
+
+  function pdfEvaluados(V, codigo, jefatura, evs) {
+    const titulo = `Clientes ya evaluados en ${D.mes}`;
+    const doc = new PDF.Documento({ titulo: `${titulo} · ${V.Uno} ${codigo} · ${D.unidad}` });
+    const ancho = doc.W - 2 * PDF_M, limite = doc.H - 42;
+    const ctx = { doc, y: 0, V };
+    const corte = D.corte && D.corte.encuestas_hasta ? `evaluaciones hasta el ${fechaLarga(D.corte.encuestas_hasta)}` : '';
+    doc.pie((n, total) => {
+      doc.linea(PDF_M, doc.H - 30, doc.W - PDF_M, doc.H - 30, { color: GRIS, grosor: 0.5 });
+      doc.texto(PDF_M, doc.H - 19, `BRIGADAS VDM · ICE · ${titulo.toUpperCase()} · UNIDAD ${D.unidad.toUpperCase()} · ${V.Uno.toUpperCase()} ${codigo}`, { tam: 6.5, color: GRIS_OSC, max: ancho - 90 });
+      doc.texto(doc.W - PDF_M, doc.H - 19, `Página ${n} de ${total}`, { tam: 6.5, color: GRIS_OSC, alinear: 'der' });
+    });
+    const hoja = sigue => {
+      doc.pagina();
+      doc.rect(0, 0, doc.W, 8, { relleno: ROJO });
+      doc.texto(PDF_M, 25, `REPORTE ICE · UNIDAD ${D.unidad.toUpperCase()} · ${titulo.toUpperCase()}`, { tam: 7.5, negrita: true, color: GRIS_OSC, max: ancho - 200 });
+      if (corte) doc.texto(doc.W - PDF_M, 25, corte, { tam: 8, color: NEGRO, alinear: 'der', max: 195 });
+      const w = doc.texto(PDF_M, 50, `${V.Uno.toUpperCase()} ${codigo}`, { tam: 20, negrita: true, color: ROJO });
+      if (sigue) doc.texto(PDF_M + w + 8, 50, '(continuación)', { tam: 9, color: GRIS_OSC });
+      doc.texto(doc.W - PDF_M, 50, nombreJefatura(jefatura).toUpperCase(), { tam: 11, negrita: true, color: NEGRO, alinear: 'der', max: 240 });
+      ctx.y = 58;
+    };
+    const asegurar = alto => { if (ctx.y + alto > limite) hoja(true); };
+    const notas = (texto, tam = 7) => {
+      for (const linea of PDF.renglones(texto, ancho, tam)) {
+        asegurar(tam + 3);
+        ctx.y += tam + 2;
+        doc.texto(PDF_M, ctx.y, linea, { tam, color: GRIS_OSC });
+      }
+    };
+    // Título de sección con la franja roja (como los de las hojas de ruta)
+    const seccion = (texto, alto) => {
+      asegurar(30 + alto);
+      ctx.y += 16;
+      doc.rect(PDF_M, ctx.y, 4, 13, { relleno: ROJO });
+      doc.texto(PDF_M + 10, ctx.y + 10.5, texto, { tam: 10.5, negrita: true, color: NEGRO, max: ancho - 10 });
+      ctx.y += 14;
+    };
+
+    // De la calificación más baja a la más alta
+    const lista = evs.slice().sort((a, b) => (a[6] == null) - (b[6] == null) || a[6] - b[6] || String(a[5]).localeCompare(String(b[5])));
+    const saps = new Set(lista.map(e => e[0])), t = {};
+    for (const s of saps) { const e = lista.find(x => x[0] === s), k = e[11] || 0; t[k] = (t[k] || 0) + 1; }
+    const conEpica = [...saps].filter(s => V.epica()[s]).length;
+    const prom = promedio(lista.map(e => e[6]));
+    hoja(false);
+    doc.texto(PDF_M, ctx.y + 7, `${plural(saps.size, 'cliente evaluado', 'clientes evaluados')} en ${D.mes}${lista.length > saps.size ? ` (${num(lista.length)} evaluaciones)` : ''}` +
+      ` (P1 ${t[1] || 0} · P2 ${t[2] || 0} · P3 ${t[3] || 0} · NP ${t[4] || 0}${t[0] ? ` · fuera del universo ${t[0]}` : ''}) · promedio ICE ${dec1(prom)}` +
+      ` · con ${V.colEpica}: ${num(conEpica)} de ${num(saps.size)}`, { tam: 8.5, color: NEGRO, max: ancho });
+    ctx.y += 9;
+    notas(`ICE: su calificación de ${D.mes} (verde 85 o más, naranja de 70 a 84.9, rojo menos de 70), de la más baja a la más alta. ` +
+      `Más le quitó: la submétrica que más puntos le quitó en esa evaluación. ${V.colEpica}: la ÉPICA de ${D.mes} hecha por ${V.quien}` +
+      `${epicaAl() ? ` (datos al ${fechaLarga(epicaAl())})` : ''}, con calificación y fecha (en verde si no tuvo incidencias y en rojo si tuvo alguna), o Sin ÉPICA. ${notaNgFdf()}`);
+    ctx.y += 6;
+    const columnas = [{ titulo: '#', ancho: 18 }, { titulo: 'Tipo', ancho: 28 }, { titulo: 'SAP', ancho: 52 }, { titulo: 'Cliente', ancho: 118 },
+                      { titulo: 'Canal', ancho: 62 }, { titulo: 'Fecha', ancho: 34 }, { titulo: 'ICE', ancho: 34, alinear: 'der' },
+                      { titulo: 'Más le quitó', ancho: 82 }, { titulo: V.colEpica, ancho: 72 }, { titulo: 'NG', ancho: 22 }, { titulo: 'FDF', ancho: 26 }];
+    const filas = lista.map((e, k) => {
+      const ep = V.epica()[e[0]], c = e[6] == null ? null : calorIce(e[6]);
+      return [k + 1, { tipo: e[11] || 0 }, e[0], e[1] || (porSapCliente[e[0]] || [])[1] || '', nombreCanalCorto(e[4]), ddmm(e[5]),
+              c ? { texto: dec1(e[6]), negrita: true, fondo: c.fondo, color: c.tinta } : '—', peorEv(e),
+              ep ? celdaEpica(ep) : { texto: 'Sin ÉPICA', negrita: true, color: GRIS_OSC }, celdaNg(ep), celdaFdf(ep)];
+    });
+    tablaPdf(ctx, columnas, filas, () => hoja(true));
+
+    // Por canal: promedio de la ruta, promedio de cada submétrica y qué partes fallaron
+    D.canales.forEach((_, ci) => {
+      const evC = lista.filter(e => e[4] === ci);
+      if (!evC.length) return;
+      const nombre = nombreCanalCorto(ci), perd = evC.map(perdidosEv);
+      const mets = D.metricas.map((m, i) => {
+        // Solo las evaluaciones donde cuenta (con reja, SOVI y Métrica local no cuentan: perdidosEv da null)
+        const con = evC.map((e, k) => [e[7][i], perd[k][i]]).filter(([v, p]) => v != null && p != null);
+        return { m, i, prom: promedio(con.map(([v]) => v)), quita: promedio(con.map(([, p]) => p)), n: con.length };
+      }).filter(x => x.n);
+      const mayor = mets.reduce((a, x) => (x.quita > 0.05 && (!a || x.quita > a.quita) ? x : a), null);
+      seccion(`${nombre.toUpperCase()} · PROMEDIO POR SUBMÉTRICA`, 30 + mets.length * 14);
+      const w1 = doc.texto(PDF_M, ctx.y + 16, `Promedio ICE ${V.delUno} en ${nombre}:`, { tam: 9, color: NEGRO });
+      const promC = promedio(evC.map(e => e[6]));
+      const w2 = doc.texto(PDF_M + w1 + 5, ctx.y + 17, dec1(promC), { tam: 15, negrita: true, color: promC != null && dec1Num(promC) < 70 ? ROJO : NEGRO });
+      doc.texto(PDF_M + w1 + w2 + 10, ctx.y + 16, `· ${plural(evC.length, 'evaluación', 'evaluaciones')}`, { tam: 9, color: GRIS_OSC });
+      ctx.y += 24;
+      // Barras: nombre | barra (100% = completa) | promedio | puntos que quita
+      const xb = PDF_M + 130, wb = 270, alto = 14;
+      doc.texto(PDF_M, ctx.y + 8, 'SUBMÉTRICA', { tam: 6.5, negrita: true, color: GRIS_OSC });
+      doc.texto(xb, ctx.y + 8, 'PROMEDIO (100% = COMPLETA)', { tam: 6.5, negrita: true, color: GRIS_OSC });
+      doc.texto(doc.W - PDF_M, ctx.y + 8, 'PUNTOS QUE QUITA', { tam: 6.5, negrita: true, color: GRIS_OSC, alinear: 'der' });
+      ctx.y += 11;
+      for (const x of mets) {
+        const rojo = x === mayor, color = rojo ? ROJO : NEGRO;
+        doc.texto(PDF_M, ctx.y + 10, x.m.nombre, { tam: 8, negrita: rojo, color, max: 126 });
+        doc.rect(xb, ctx.y + 3, wb, 8, { relleno: '#ECECEC' });
+        if (x.prom > 0) doc.rect(xb, ctx.y + 3, wb * Math.min(100, x.prom) / 100, 8, { relleno: rojo ? ROJO : GRIS_OSC });
+        doc.texto(xb + wb + 6, ctx.y + 10, `${dec1(x.prom)}%`, { tam: 8, negrita: true, color });
+        doc.texto(doc.W - PDF_M, ctx.y + 10, x.quita > 0.05 ? `-${dec1(x.quita)} pts` : '0', { tam: 8, negrita: rojo, color: rojo ? ROJO : GRIS_OSC, alinear: 'der' });
+        ctx.y += alto;
+      }
+      ctx.y += 2;
+      notas(`${evC.length === 1 ? `Calificaciones de la única evaluación de ${nombre} ${V.delUno} en ${D.mes}; puntos que quita: los que le quitó` : `Promedio de las ${num(evC.length)} evaluaciones de ${nombre} ${V.delUno} en ${D.mes}; puntos que quita: promedio por evaluación`}, con los puntos oficiales de su formato. ${mayor ? `En rojo, la que más puntos quita: ${mayor.m.nombre}.` : 'Ninguna submétrica quitó puntos.'}`);
+
+      // Qué parte falló de cada submétrica que quitó puntos (reporte ICE completo)
+      const quitan = mets.filter(x => x.quita > 0.05).sort((a, b) => b.quita - a.quita);
+      if (!quitan.length) return;
+      const S = D.desglose_completo && D.desglose_completo[CANAL_FULL[ci]];
+      const conFull = S ? evC.filter(e => { const cl = S.clientes[e[0]]; return cl && cl[0] === e[5]; }) : [];
+      seccion(`${nombre.toUpperCase()} · QUÉ PARTE FALLÓ EN CADA SUBMÉTRICA`, 40);
+      if (!conFull.length) {
+        notas(`Sin desglose por partes: el reporte ICE completo de ${nombre} (/addfullice) ${S ? `todavía no trae estas evaluaciones (su último corte es del ${fechaLarga(S.corte)})` : 'todavía no se ha cargado'}.`, 8);
+        return;
+      }
+      const bloques = [], sinPartes = [];
+      for (const x of quitan) {
+        const lineas = partesFallaron(S, x.i, conFull);
+        if (lineas == null) { sinPartes.push(x.m.nombre); continue; }
+        bloques.push({ x, lineas });
+      }
+      notas(`${conFull.length === 1 ? 'Cada parte en' : 'Promedio de cada parte en'} ${conFull.length === evC.length ? (conFull.length === 1 ? 'la única evaluación' : `las ${num(conFull.length)} evaluaciones`) : `${num(conFull.length)} de las ${plural(evC.length, 'evaluación', 'evaluaciones')} (las que trae)`} del reporte ICE completo (corte del ${fechaLarga(S.corte)}); 100% = completa. ` +
+        `Solo las partes debajo de 100%, de la más baja a la más alta; con sangría, las de la parte de arriba (hasta ${MAX_HIJAS}). En rojo, la que más falló de cada submétrica.` +
+        `${sinPartes.length ? ` El reporte no trae partes de ${sinPartes.join(' ni ')}.` : ''}`);
+      ctx.y += 4;
+      // Dos columnas de bloques: cada uno va a la que va más arriba
+      const LINEA = 10, colW = (ancho - 14) / 2, wn = 150, wbar = colW - wn - 40;
+      let ys = [ctx.y, ctx.y];
+      for (const { x, lineas } of bloques) {
+        const alto = 16 + Math.max(1, lineas.length) * LINEA + 8;
+        let c = ys[0] <= ys[1] ? 0 : 1;
+        if (ys[c] + alto > limite) {
+          hoja(true);
+          ctx.y += 6;
+          ys = [ctx.y, ctx.y];
+          c = 0;
+        }
+        const x0 = PDF_M + c * (colW + 14);
+        let y = ys[c];
+        doc.linea(x0, y + 2, x0 + colW, y + 2, { color: NEGRO, grosor: 0.8 });
+        doc.texto(x0, y + 12, `${x.m.nombre} · ${dec1(x.prom)}% · quita ${dec1(x.quita)} pts`, { tam: 8, negrita: true, color: NEGRO, max: colW });
+        y += 16;
+        if (!lineas.length) {
+          doc.texto(x0, y + 7, 'Todas sus partes salen completas en el reporte.', { tam: 7, color: GRIS_OSC, max: colW });
+          y += LINEA;
+        }
+        for (const p of lineas) {
+          const sangria = p.nivel ? 9 : 0, color = p.peor ? ROJO : NEGRO;
+          doc.texto(x0 + sangria, y + 7, p.nombre, { tam: 7, negrita: p.peor, color: p.nivel ? GRIS_OSC : color, max: wn - sangria - 4 });
+          doc.rect(x0 + wn, y + 1.5, wbar, 6, { relleno: '#ECECEC' });
+          if (p.prom > 0) doc.rect(x0 + wn, y + 1.5, wbar * Math.min(100, p.prom) / 100, 6, { relleno: p.peor ? ROJO : p.nivel ? GRIS : GRIS_OSC });
+          doc.texto(x0 + colW, y + 7, `${dec1(p.prom)}%`, { tam: 7, negrita: !p.nivel, color, alinear: 'der' });
+          y += LINEA;
+        }
+        ys[c] = y + 8;
+      }
+      ctx.y = Math.max(...ys);
+    });
+    return doc;
+  }
+
   // Rutas de preventa o de farmers: solo clientes prioridad 1, 2 y 3 que aún no tienen ICE en
   // el mes (los no prioritarios no tienen ICE en los últimos meses y no van). Un ZIP con una
   // carpeta por jefatura, para mandarle a cada jefatura lo suyo (farmers: una sola carpeta
@@ -3238,6 +3518,10 @@ const Ice = (function () {
   //                         hoja por ruta, con sus QR y semanas de P3), para imprimirlas de una vez
   //   Clientes_<carpeta>_<día>_<fecha>.xlsx  Excel para Google My Maps con los clientes ICE de esas
   //                         hojas (y sus cercanos), uno por fila (columnasMyMaps)
+  //   Maps/        un Excel por ruta con todo su universo ICE, para My Maps (columnasMaps)
+  //   Clientes_ya_evaluados/  un PDF por ruta con sus clientes ya evaluados en el mes (pdfEvaluados)
+  // Maps y Clientes_ya_evaluados van con todas las rutas de la semana (jefaturaRutas), no solo
+  // las que traen hoja ese día.
   // Todo sale de los mismos clientes, así que cambia igual con los botones (día, canal, vista,
   // Incluir no ICE). avisar(texto): avance para la página. Devuelve cuántas rutas, hojas y carpetas salieron.
   async function pdfRutas(V, R, titulo, archivo, todos, avisar = () => {}) {
@@ -3309,8 +3593,23 @@ const Ice = (function () {
     const hecho = await TablasPng.hacer(todas.map(T => modeloTablaPng(V, R, titulo, T, columnas)),
                                         (k, n) => avisar(`Dibujando las tablas en PNG: ${num(k)} de ${num(n)}...`));
     avisar('Armando el ZIP...');
+    // Maps y Clientes_ya_evaluados: todas las rutas de la semana con la carpeta de su jefatura
+    const jefRuta = jefaturaRutas(V, R), sel = canalVista(V);
+    const carpetaRuta = codigo => limpioArchivo(V.carpetaUnica || nombreJefatura(jefRuta.get(codigo)));
+    const agrupar = (lista, ruta) => {
+      const m = new Map();
+      for (const x of lista) {
+        const codigo = ruta(x);
+        if (!jefRuta.has(codigo)) continue;
+        if (!m.has(codigo)) m.set(codigo, []);
+        m.get(codigo).push(x);
+      }
+      return m;
+    };
+    const universo = agrupar(D.clientes.filter(c => sel == null || c[18] === sel), c => rutaDeCliente(V, c));
+    const evaluadosRuta = agrupar(D.evaluados.filter(e => sel == null || e[4] === sel), e => rutaDeEvaluado(V, e));
     const entradas = [];
-    let k = 0, hojasTodas = 0, excels = 0;
+    let k = 0, hojasTodas = 0, excels = 0, mapas = 0, reportes = 0;
     for (const [carpeta, C] of carpetas) {
       entradas.push(...C.pdfs);
       // Los PNG ya vienen comprimidos: van al ZIP tal cual
@@ -3323,9 +3622,25 @@ const Ice = (function () {
         excels++;
       }
     }
+    const codigos = [...jefRuta.keys()].sort((a, b) => String(a).localeCompare(String(b), 'es', { numeric: true }));
+    for (const codigo of codigos) {
+      const carpeta = carpetaRuta(codigo), nombre = limpioArchivo(`${V.Uno}_${codigo}`);
+      const clientesRuta = universo.get(codigo), evs = evaluadosRuta.get(codigo);
+      if (clientesRuta) {
+        entradas.push({ nombre: `${raiz}/${carpeta}/Maps/${nombre}.xlsx`,
+                        datos: await Archivos.xlsx('Clientes', columnasMaps(V), ordenMaps(clientesRuta).map(c => filaMaps(V, c))) });
+        mapas++;
+      }
+      if (evs) {
+        const doc = pdfEvaluados(V, codigo, jefRuta.get(codigo), evs);
+        entradas.push({ nombre: `${raiz}/${carpeta}/Clientes_ya_evaluados/${limpioArchivo(`${nombre}_evaluados_${D.mes}`)}.pdf`,
+                        datos: new Uint8Array(await doc.blob().arrayBuffer()) });
+        reportes++;
+      }
+    }
     Archivos.descargar(await Archivos.zip(entradas), `${raiz}.zip`);
     return { rutas: rutasPdf.length, hojas, carpetas: carpetas.size, conQr, conP3, cercanos, pngs: hecho.pngs.length,
-             hojasTodas, excels, trabajadores: hecho.trabajadores, enPagina: hecho.enPagina };
+             hojasTodas, excels, mapas, reportes, trabajadores: hecho.trabajadores, enPagina: hecho.enPagina };
   }
 
   // Módulos del QR para el worker: una cadena de '0' y '1' por fila
@@ -3400,10 +3715,12 @@ const Ice = (function () {
           hecho = await pdfRutas(V, R, tit(V.tituloHoy), `${arch(V.archivoHoy)}_${D.unidad}_${R.fecha}`, todos, avisar);
         }
         estado.textContent = hecho.rutas ? `ZIP listo${canal ? ` (solo ${canal})` : ''}: ` +
-          (V.carpetaUnica ? `una carpeta ${V.carpetaUnica} con la carpeta PDF, la carpeta Tablas_PNG, Todas_las_tablas.pdf y el Excel para My Maps. `
-            : `${plural(hecho.carpetas, 'carpeta de jefatura', 'carpetas de jefatura')}, cada una con su carpeta PDF, su carpeta Tablas_PNG, Todas_las_tablas.pdf y su Excel para My Maps. `) +
+          (V.carpetaUnica ? `una carpeta ${V.carpetaUnica} con la carpeta PDF, la carpeta Tablas_PNG, Todas_las_tablas.pdf, el Excel para My Maps y las carpetas Maps y Clientes_ya_evaluados. `
+            : `${plural(hecho.carpetas, 'carpeta de jefatura', 'carpetas de jefatura')}, cada una con su carpeta PDF, su carpeta Tablas_PNG, Todas_las_tablas.pdf, su Excel para My Maps y sus carpetas Maps y Clientes_ya_evaluados. `) +
           `${plural(hecho.rutas, `PDF de ${V.uno}`, `PDF de ${V.varios}`)} (${plural(hecho.hojas, 'hoja')} en total), ${num(hecho.conQr)} con la ubicación de sus clientes prioritarios y ${num(hecho.conP3)} con las semanas de sus clientes prioridad 3${V.cercanos ? `; ${plural(hecho.cercanos, 'cliente cercano agregado', 'clientes cercanos agregados')}` : ''}; ` +
-          `${plural(hecho.pngs, 'tabla en PNG', 'tablas en PNG')}; ${V.carpetaUnica ? `Todas_las_tablas.pdf junta esas mismas hojas (${plural(hecho.hojasTodas, 'hoja')})` : `cada Todas_las_tablas.pdf junta esas mismas hojas de su jefatura (${plural(hecho.hojasTodas, 'hoja')} en total)`}. Revisa tus descargas.`
+          `${plural(hecho.pngs, 'tabla en PNG', 'tablas en PNG')}; ${V.carpetaUnica ? `Todas_las_tablas.pdf junta esas mismas hojas (${plural(hecho.hojasTodas, 'hoja')})` : `cada Todas_las_tablas.pdf junta esas mismas hojas de su jefatura (${plural(hecho.hojasTodas, 'hoja')} en total)`}. ` +
+          `En Maps, ${plural(hecho.mapas, `Excel para My Maps (uno por ${V.uno}, con todo su universo ICE)`, `Excel para My Maps (uno por ${V.uno}, con todo su universo ICE)`)}; ` +
+          `en Clientes_ya_evaluados, ${plural(hecho.reportes, `PDF de ${V.uno} con clientes ya evaluados en ${D.mes}`, `PDF de ${V.varios} con clientes ya evaluados en ${D.mes}`)}. Revisa tus descargas.`
           : `Este día no hay ${V.varios} con clientes${canal ? ` ${canal}` : ''} por evaluar: no se descargó nada.`;
       } catch (e) {
         console.error(e);
