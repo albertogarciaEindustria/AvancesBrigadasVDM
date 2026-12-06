@@ -27,8 +27,9 @@ const Buscador = (function () {
   }
   const distTxt = m => m == null ? '' : m < 1000 ? `${num(m)} m` : `${num(m / 1000, m < 10000 ? 2 : 1)} km`;
 
-  // "19.342763, -99.167057" o el bloque de la app de GPS
-  // ("Latitud : 19.456742°  Longitud : -99.159972°")
+  // "19.432608, -99.133209" o el bloque de la app de GPS
+  // ("Latitud : 19.432608°  Longitud : -99.133209°"). Ejemplos con el Zócalo: aquí
+  // no van coordenadas de clientes (este archivo se publica sin cifrar)
   function coordenadas(t) {
     const m = t.match(/(-?\d{1,2}\.\d{3,})\s*°?[^\d.-]+(-?\d{1,3}\.\d{3,})/);
     if (!m) return null;
