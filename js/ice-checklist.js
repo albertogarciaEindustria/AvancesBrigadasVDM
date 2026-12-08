@@ -195,7 +195,7 @@ function programaChecklist() {
         + esc(o.metrica || 'la métrica') + '. Abajo, cómo le fue en cada parte.</p>' : '') + '</div>'
       + (filas ? '<ul class="sm-lista">' + filas + '</ul>' : '<p class="ck-aviso">El reporte no trae partes de esta métrica.</p>')
       + '<p class="ck-pie">Cumplimiento de cada parte (100% = completo; en rojo, lo que no llegó)'
-      + (conteos ? '; sin %, conteos (por ejemplo, puertas)' : '') + '; — = no aplica a este cliente. Fuente: hoja DetallexCte del reporte ICE completo.</p></div>';
+      + (conteos ? '; sin %, conteos (por ejemplo, puertas)' : '') + '; — = no aplica a este cliente. Fuente: reporte ICE completo (/addfullice).</p></div>';
   }
   // Lo que sale al tocar una barra: con submétricas (o.sub), primero se elige qué ver
   // (modo '' = solo la pregunta; 'ck' checklist; 'sub' submétricas); sin ellas, el checklist

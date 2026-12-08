@@ -250,7 +250,7 @@ const PDF = (function () {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = /\.(pdf|xlsx|kmz)$/i.test(limpio) ? limpio : limpio + '.pdf';
+    a.download = /\.(pdf|xlsx|kmz|pptx)$/i.test(limpio) ? limpio : limpio + '.pdf';
     a.rel = 'noopener';
     document.body.appendChild(a);
     a.click();

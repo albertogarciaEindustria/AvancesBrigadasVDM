@@ -607,42 +607,118 @@ const Ice = (function () {
   // Bottom: promedio (tal como se ve, a un decimal) debajo del umbral del canal (85 Home Market, 90 On Premise)
   const esBottom = (v, umbral) => umbral != null && v != null && Number(num(v, 1).replace(/,/g, '')) < umbral;
 
+  // ── Vistas del ranking ────────────────────────────────────────────────
+  // Dos botones: «Por promedio» (por omisión): de mayor a menor promedio ICE (empates: más
+  // clientes evaluados, luego más trabajo); «Por eficiencia (trabajo WIce)»: por trabajo, como
+  // estaba. En las dos se pueden quitar columnas (clientes evaluados, cada submétrica del canal
+  // y, en la de eficiencia, el promedio ICE): lo elegido vale para las tablas, los PDF y el
+  // PowerPoint. Submétricas: promedio de cumplimiento (%) de sus evaluaciones del mes
+  // (ranking_*[].metricas, Programas/publica_ice.py _ranking).
+  const VISTAS_RK = {
+    promedio: { boton: 'Por promedio', clave: 'promedio', titulo: 'por promedio', archivo: 'Promedio', leyenda: ['Promedio más bajo', 'Promedio más alto'] },
+    eficiencia: { boton: 'Por eficiencia (trabajo WIce)', clave: 'wice', titulo: 'por eficiencia (WIce)', archivo: 'Eficiencia', leyenda: ['Menos trabajo', 'Más trabajo'] },
+  };
+  const estadoRk = {};   // k ('op' / 'hm') -> { vista, quitar: Set de ids de columna, sel: 'j:3' }
+
+  // Columnas de una vista: [{ id, titulo, corto, valor(f), entero, quitable, metrica }]
+  function columnasRk(C, vista) {
+    const filas = C.ranking_jefaturas.concat(C.ranking_rutas);
+    const cols = [];
+    if (vista === 'eficiencia') cols.push({ id: 'wice', titulo: 'Trabajo (WIce)', valor: f => f.wice });
+    cols.push({ id: 'promedio', titulo: 'Promedio ICE', valor: f => f.promedio, quitable: vista === 'eficiencia' });
+    cols.push({ id: 'clientes', titulo: 'Clientes evaluados', valor: f => f.clientes, entero: true, quitable: true });
+    D.metricas.forEach((m, i) => {
+      if (filas.some(f => f.metricas && f.metricas[i] != null))
+        cols.push({ id: `m${i}`, titulo: m.nombre, corto: CORTO[m.id] || m.nombre, valor: f => f.metricas ? f.metricas[i] : null, quitable: true, metrica: i });
+    });
+    return cols;
+  }
+  const visiblesRk = (C, k) => { const E = estadoRk[k]; return columnasRk(C, E.vista).filter(c => !c.quitable || !E.quitar.has(c.id)); };
+  const tituloColRk = c => c.metrica != null ? `${c.corto} (%)` : c.titulo;
+
+  // Filas en el orden de la vista: [{ f, i (lugar en la lista original), pos (# del ranking) }]
+  function ordenRk(lista, vista, clave) {
+    const filas = lista.map((f, i) => ({ f, i }));
+    if (vista === 'promedio') {
+      const p = f => f.promedio == null ? -1 : f.promedio;
+      filas.sort((a, b) => p(b.f) - p(a.f) || b.f.clientes - a.f.clientes || b.f.wice - a.f.wice || String(a.f[clave]).localeCompare(String(b.f[clave])));
+    }
+    filas.forEach((x, n) => { x.pos = vista === 'promedio' ? n + 1 : x.f.pos; });
+    return filas;
+  }
+
   // conJefatura: la primera columna es la jefatura de la ruta (ranking de rutas de preventa).
   // tipo 'j' (jefaturas) o 'r' (rutas): cada fila se elige para ver su gráfica (activarRanking)
-  function tablaRanking(filas, clave, cabecera, conJefatura, umbral, tipo) {
-    if (!filas.length) return `<p class="muted">Sin evaluaciones en ${esc(D.mes)}.</p>`;
-    const calor = calorRanking(filas, 'wice');
+  function tablaRanking(C, k, lista, clave, cabecera, conJefatura, tipo) {
+    if (!lista.length) return `<p class="muted">Sin evaluaciones en ${esc(D.mes)}.</p>`;
+    const E = estadoRk[k], V = VISTAS_RK[E.vista], cols = visiblesRk(C, k), umbral = C.umbral;
+    const filas = ordenRk(lista, E.vista, clave), calor = calorRanking(filas.map(x => x.f), V.clave);
+    const th = c => c.id === 'wice'
+      ? `<th class="rk-wice" title="Área bajo el polígono de las calificaciones de sus clientes evaluados">${INTEGRAL}<span class="rk-fx">f(x)</span> Trabajo (<span class="rk-fx">WIce</span>)</th>`
+      : `<th${c.metrica != null ? ` title="${esc(c.titulo)}: promedio de cumplimiento de sus evaluaciones de ${esc(D.mes)}"` : ''}>${esc(tituloColRk(c))}</th>`;
+    const td = (c, f, n) => {
+      const v = c.valor(f);
+      if (c.id === V.clave) return `<td class="rk-valor" style="background:${calor[n].fondo};color:${calor[n].tinta}">${dec1(v)}</td>`;
+      if (c.id === 'promedio') return `<td${esBottom(v, umbral) ? ' class="rk-bajo"' : ''}>${dec1(v)}</td>`;
+      return `<td>${v == null ? '<span class="muted">—</span>' : c.entero ? num(v) : dec1(v)}</td>`;
+    };
     return `<div class="tabla-scroll ranking-scroll"><table class="ice-tabla tabla-ranking">
-      <thead><tr>${conJefatura ? '<th class="izq">Jefatura</th>' : ''}<th class="rk-pos">#</th><th class="izq">${esc(cabecera)}</th>
-        <th class="rk-wice" title="Área bajo el polígono de las calificaciones de sus clientes evaluados">${INTEGRAL}<span class="rk-fx">f(x)</span> Trabajo (<span class="rk-fx">WIce</span>)</th><th>Promedio ICE</th><th>Clientes evaluados</th></tr></thead>
-      <tbody>${filas.map((f, i) => `<tr class="rk-fila" data-rk="${tipo}:${i}" tabindex="0" aria-label="Ver la gráfica de ${esc(cabecera.toLowerCase())} ${esc(f[clave])}">${conJefatura ? `<td class="izq">${esc(f.jefatura || '')}</td>` : ''}<td class="rk-pos">${num(f.pos)}</td><th scope="row" class="izq">${esc(f[clave])}</th>
-        <td class="rk-valor" style="background:${calor[i].fondo};color:${calor[i].tinta}">${dec1(f.wice)}</td>
-        <td${esBottom(f.promedio, umbral) ? ' class="rk-bajo"' : ''}>${dec1(f.promedio)}</td><td>${num(f.clientes)}</td></tr>`).join('')}</tbody>
+      <thead><tr>${conJefatura ? '<th class="izq">Jefatura</th>' : ''}<th class="rk-pos">#</th><th class="izq">${esc(cabecera)}</th>${cols.map(th).join('')}</tr></thead>
+      <tbody>${filas.map((x, n) => `<tr class="rk-fila${E.sel === `${tipo}:${x.i}` ? ' rk-sel' : ''}" data-rk="${tipo}:${x.i}" tabindex="0" aria-label="Ver la gráfica de ${esc(cabecera.toLowerCase())} ${esc(x.f[clave])}">${conJefatura ? `<td class="izq">${esc(x.f.jefatura || '')}</td>` : ''}<td class="rk-pos">${num(x.pos)}</td><th scope="row" class="izq">${esc(x.f[clave])}</th>
+        ${cols.map(c => td(c, x.f, n)).join('')}</tr>`).join('')}</tbody>
     </table></div>`;
   }
 
-  function seccionRanking(C, nombre, k) {
+  function textoRanking(C, vista) {
     const u = C.umbral;
-    return seccion(`Ranking · ${nombre}`, `Ordenado por <b>trabajo ICE (WIce)</b> de ${esc(D.mes)}: el área bajo el polígono que une las calificaciones de los clientes evaluados de cada jefatura o ruta, uno tras otro (método del polígono). Cada cliente ocupa un ancho de 1, así que el área es la suma de sus calificaciones: suma más quien evalúa más clientes y mejor calificados, para ser justos con quien más trabaja. Al lado, su promedio ICE${u != null ? ` (en rojo si está debajo de ${num(u)}: Bottom)` : ''} y cuántos clientes evaluó. Solo entran jefaturas y rutas con al menos una evaluación; la jefatura de cada ruta es la de la mayoría de sus clientes. <b>${TACTIL ? 'Toca' : 'Haz clic en'} una jefatura o una ruta</b> para ver su gráfica.`,
-      `<div class="ice-descargas ranking-descarga">
+    const comun = ` Con <b>Columnas</b> quitas las que no quieras ver; lo que elijas sale igual en los PDF y en el PowerPoint. Las submétricas son el promedio de cumplimiento (%) de sus evaluaciones de ${esc(D.mes)}. Solo entran jefaturas y rutas con al menos una evaluación; la jefatura de cada ruta es la de la mayoría de sus clientes. <b>${TACTIL ? 'Toca' : 'Haz clic en'} una jefatura o una ruta</b> para ver su gráfica.`;
+    return vista === 'promedio'
+      ? `Ordenado por <b>promedio ICE</b> de ${esc(D.mes)}: de la calificación promedio más alta a la más baja (si empatan, primero quien evaluó más clientes). La celda del promedio va como mapa de calor (verde = más alto, rojo = más bajo)${u != null ? `; Bottom es un promedio debajo de ${num(u)}` : ''}.${comun}`
+      : `Ordenado por <b>trabajo ICE (WIce)</b> de ${esc(D.mes)}: el área bajo el polígono que une las calificaciones de los clientes evaluados de cada jefatura o ruta, uno tras otro (método del polígono). Cada cliente ocupa un ancho de 1, así que el área es la suma de sus calificaciones: suma más quien evalúa más clientes y mejor calificados, para ser justos con quien más trabaja. Al lado, su promedio ICE${u != null ? ` (en rojo si está debajo de ${num(u)}: Bottom)` : ''} y cuántos clientes evaluó.${comun}`;
+  }
+
+  function seccionRanking(C, nombre, k) {
+    estadoRk[k] = estadoRk[k] || { vista: 'promedio', quitar: new Set(), sel: null };
+    const u = C.umbral;
+    return seccion(`Ranking · ${nombre}`, `<span id="rkDesc${k}"></span>`,
+      `<div class="rk-controles">
+        <div class="rk-ctl"><span class="poli-rutas-tit">Ranking:</span><div class="segmento" id="rkVista${k}" role="group" aria-label="Cómo se ordena el ranking">
+          ${Object.entries(VISTAS_RK).map(([id, V]) => `<button type="button" data-vista="${id}">${esc(V.boton)}</button>`).join('')}</div></div>
+        <div class="rk-ctl"><span class="poli-rutas-tit">Columnas:</span><div class="chips" id="rkCols${k}" role="group" aria-label="Columnas del ranking"></div></div>
+      </div>
+      <div class="ice-descargas ranking-descarga">
         <button type="button" class="ice-btn rojo" id="btnRkJef${k}">${svgIcono('imprimir')}PDF de jefaturas</button>
         <button type="button" class="ice-btn rojo" id="btnRkTop${k}">${svgIcono('imprimir')}PDF ranking Top / Bottom</button>
-        <span>El de jefaturas trae su tabla (trabajo, promedio y clientes evaluados). El de ranking trae las rutas de preventa en <b>Top</b>${u != null ? ` (promedio de ${num(u)} o más)` : ''} y <b>Bottom</b>${u != null ? ` (debajo de ${num(u)})` : ''}, cada grupo por trabajo.</span>
+        <button type="button" class="ice-btn sec" id="btnRkPpt${k}">${svgIcono('descarga')}PowerPoint</button>
+        <span>Salen como se ve el ranking (orden y columnas). El de jefaturas trae su tabla. El de ranking trae las rutas de preventa en <b>Top</b>${u != null ? ` (promedio de ${num(u)} o más)` : ''} y <b>Bottom</b>${u != null ? ` (debajo de ${num(u)})` : ''}, cada grupo en su propia hoja. El <b>PowerPoint</b> trae una portada, las jefaturas y las rutas Top y Bottom, una tabla por diapositiva.</span>
       </div>
       <p class="mapa-ayuda" id="rkEstado${k}" role="status" aria-live="polite"></p>
-      <p class="rk-leyenda"><span>Menos trabajo</span><i aria-hidden="true"></i><span>Más trabajo</span></p>
-      <div class="ranking-doble">
-        <figure><figcaption>Jefaturas (${num(C.ranking_jefaturas.length)})</figcaption>${tablaRanking(C.ranking_jefaturas, 'jefatura', 'Jefatura', false, u, 'j')}</figure>
-        <figure><figcaption>Rutas de preventa (${num(C.ranking_rutas.length)})</figcaption>${tablaRanking(C.ranking_rutas, 'ruta', 'Ruta', true, u, 'r')}</figure>
-      </div>
+      <p class="rk-leyenda" id="rkLey${k}"></p>
+      <div id="rkTablas${k}"></div>
       <div class="rk-grafica" id="rkGraf${k}" aria-live="polite"><p class="muted">${TACTIL ? 'Toca' : 'Haz clic en'} una jefatura o una ruta del ranking para ver la gráfica de su trabajo: la calificación de cada cliente evaluado y el área total.</p></div>`);
   }
 
-  // Filas del ranking (elegir una dibuja su gráfica) y botones de PDF
+  // Pinta lo que cambia con la vista y las columnas: botones, chips, explicación, leyenda y tablas
+  function pintarRanking(C, k) {
+    const E = estadoRk[k], V = VISTAS_RK[E.vista];
+    $(`rkVista${k}`).querySelectorAll('[data-vista]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.vista === E.vista)));
+    $(`rkCols${k}`).innerHTML = columnasRk(C, E.vista).filter(c => c.quitable).map(c =>
+      `<button type="button" class="chip" data-col="${c.id}" aria-pressed="${!E.quitar.has(c.id)}">${c.metrica != null ? `<span class="icono-metrica" aria-hidden="true">${svgIcono(D.metricas[c.metrica].id)}</span>` : ''}${esc(c.titulo)}</button>`).join('');
+    $(`rkDesc${k}`).innerHTML = textoRanking(C, E.vista);
+    $(`rkLey${k}`).innerHTML = `<span>${esc(V.leyenda[0])}</span><i aria-hidden="true"></i><span>${esc(V.leyenda[1])}</span>`;
+    const extras = visiblesRk(C, k).length;
+    $(`rkTablas${k}`).innerHTML = `<div class="ranking-doble${extras > 3 ? ' ancho' : ''}">
+        <figure><figcaption>Jefaturas (${num(C.ranking_jefaturas.length)})</figcaption>${tablaRanking(C, k, C.ranking_jefaturas, 'jefatura', 'Jefatura', false, 'j')}</figure>
+        <figure><figcaption>Rutas de preventa (${num(C.ranking_rutas.length)})</figcaption>${tablaRanking(C, k, C.ranking_rutas, 'ruta', 'Ruta', true, 'r')}</figure>
+      </div>`;
+  }
+
+  // Filas del ranking (elegir una dibuja su gráfica), vista, columnas y descargas
   function activarRanking(panel, C, nombre, k) {
-    const listas = { j: C.ranking_jefaturas, r: C.ranking_rutas };
+    const listas = { j: C.ranking_jefaturas, r: C.ranking_rutas }, E = estadoRk[k];
     const elegir = tr => {
       const [tipo, i] = tr.dataset.rk.split(':'), f = listas[tipo][+i];
+      E.sel = tr.dataset.rk;
       panel.querySelectorAll('tr[data-rk]').forEach(x => x.classList.toggle('rk-sel', x === tr));
       const titulo = tipo === 'j' ? `Jefatura ${f.jefatura}` : `Ruta ${f.ruta} · ${nombreJefatura(f.jefatura || SIN_JEFATURA)}`;
       const cont = $(`rkGraf${k}`);
@@ -650,16 +726,32 @@ const Ice = (function () {
       const r = cont.getBoundingClientRect();
       if (r.top > window.innerHeight - 120 || r.bottom < 0) cont.scrollIntoView({ behavior: 'smooth', block: 'center' });
     };
-    panel.querySelectorAll('tr[data-rk]').forEach(tr => {
-      tr.addEventListener('click', () => elegir(tr));
-      tr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); elegir(tr); } });
+    const tablas = $(`rkTablas${k}`);
+    tablas.addEventListener('click', e => { const tr = e.target.closest('tr[data-rk]'); if (tr) elegir(tr); });
+    tablas.addEventListener('keydown', e => {
+      const tr = e.target.closest('tr[data-rk]');
+      if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); elegir(tr); }
+    });
+    $(`rkVista${k}`).addEventListener('click', e => {
+      const b = e.target.closest('[data-vista]');
+      if (!b || b.dataset.vista === E.vista) return;
+      E.vista = b.dataset.vista;
+      pintarRanking(C, k);
+    });
+    $(`rkCols${k}`).addEventListener('click', e => {
+      const b = e.target.closest('[data-col]');
+      if (!b) return;
+      if (E.quitar.has(b.dataset.col)) E.quitar.delete(b.dataset.col); else E.quitar.add(b.dataset.col);
+      pintarRanking(C, k);
     });
     const estado = $(`rkEstado${k}`);
-    const boton = (id, hacer) => $(id).addEventListener('click', () => {
-      try { estado.textContent = hacer(); } catch (e) { console.error(e); estado.textContent = 'No se pudo generar el PDF.'; }
+    const boton = (id, hacer, que) => $(id).addEventListener('click', async () => {
+      try { estado.textContent = await hacer(); } catch (e) { console.error(e); estado.textContent = `No se pudo generar ${que}.`; }
     });
-    boton(`btnRkJef${k}`, () => pdfRankingJefaturas(C, nombre));
-    boton(`btnRkTop${k}`, () => pdfRankingTopBottom(C, nombre));
+    boton(`btnRkJef${k}`, () => pdfRankingJefaturas(C, nombre, k), 'el PDF');
+    boton(`btnRkTop${k}`, () => pdfRankingTopBottom(C, nombre, k), 'el PDF');
+    boton(`btnRkPpt${k}`, () => pptxRanking(C, nombre, k), 'el PowerPoint');
+    pintarRanking(C, k);
   }
 
   // Gráfica del trabajo de una jefatura o ruta: sus clientes evaluados uno tras otro (por
@@ -715,8 +807,8 @@ const Ice = (function () {
   }
 
   // ── PDF del ranking (en lugar del Excel): jefaturas, y rutas en Top / Bottom ──
-  function documentoRanking(titulo) {
-    const doc = new PDF.Documento({ titulo: `${titulo} · ${D.unidad}` });
+  function documentoRanking(titulo, horizontal = false) {
+    const doc = new PDF.Documento({ titulo: `${titulo} · ${D.unidad}`, ...(horizontal ? { ancho: 792, alto: 612 } : {}) });
     doc.pie((n, total) => {
       doc.linea(PDF_M, doc.H - 30, doc.W - PDF_M, doc.H - 30, { color: GRIS, grosor: 0.5 });
       doc.texto(PDF_M, doc.H - 19, `BRIGADAS VDM · ${titulo.toUpperCase()} · UNIDAD ${D.unidad.toUpperCase()}`, { tam: 6.5, color: GRIS_OSC, max: doc.W - 2 * PDF_M - 90 });
@@ -740,41 +832,67 @@ const Ice = (function () {
   }
 
   const notaWice = umbral => `Trabajo (WIce): área bajo el polígono que une las calificaciones ICE de los clientes evaluados en ${D.mes} de cada jefatura o ruta, uno tras otro por fecha; cada cliente ocupa un ancho de 1, así que es la suma de sus calificaciones. El ranking va de mayor a menor trabajo; la celda del trabajo va como mapa de calor (verde = más trabajo, rojo = menos).${umbral != null ? ` Promedio en rojo: debajo de ${umbral} (Bottom).` : ''}`;
+  const notaPromedio = umbral => `Ranking por promedio: de mayor a menor promedio ICE de los clientes evaluados en ${D.mes} de cada jefatura o ruta (si empatan, primero quien evaluó más clientes); la celda del promedio va como mapa de calor (verde = más alto, rojo = más bajo).${umbral != null ? ` Bottom: promedio debajo de ${umbral}.` : ''}`;
+  const notasRk = (C, k) => {
+    const E = estadoRk[k], cols = visiblesRk(C, k);
+    return [E.vista === 'promedio' ? notaPromedio(C.umbral) : notaWice(C.umbral),
+            ...(cols.some(c => c.metrica != null) ? [`Submétricas: promedio de cumplimiento (%) de esa submétrica en las evaluaciones de ${D.mes} de cada jefatura o ruta.`] : [])];
+  };
 
-  function filaPdfRanking(f, calor, umbral, conJefatura, clave) {
-    return [f.pos, ...(conJefatura ? [f.jefatura || SIN_JEFATURA] : []), { texto: f[clave], negrita: true },
-            { texto: dec1(f.wice), negrita: true, fondo: calor.fondo, color: calor.tinta },
-            esBottom(f.promedio, umbral) ? { texto: dec1(f.promedio), negrita: true, color: ROJO } : dec1(f.promedio), num(f.clientes)];
+  // Columnas del PDF del ranking (como se ve en la página) y orientación: si no caben a lo
+  // ancho de una hoja vertical, la hoja va horizontal; los anchos se ajustan al ancho útil
+  function columnasPdfRk(C, k, conJefatura) {
+    const V = VISTAS_RK[estadoRk[k].vista];
+    const base = [{ titulo: '#', ancho: 26 }, ...(conJefatura ? [{ titulo: 'Jefatura', ancho: 64 }] : []), { titulo: conJefatura ? 'Ruta' : 'Jefatura', ancho: conJefatura ? 72 : 120 },
+      ...visiblesRk(C, k).map(c => c.id === 'wice' ? { titulo: 'f(x) TRABAJO (WIce)', ancho: 90, alinear: 'der', integral: true, literal: true, partir: true }
+        : { titulo: tituloColRk(c), ancho: c.metrica != null ? 70 : 66, alinear: 'der', clave: c.id === V.clave, partir: true })];
+    const total = base.reduce((s, c) => s + c.ancho, 0), horizontal = total > 612 - 2 * PDF_M;
+    const util = (horizontal ? 792 : 612) - 2 * PDF_M;
+    base.forEach(c => { c.ancho = c.ancho * util / total; });
+    return { columnas: base, horizontal };
   }
+  function filaRk(x, cols, V, calor, umbral, conJefatura, clave) {
+    return [x.pos, ...(conJefatura ? [x.f.jefatura || SIN_JEFATURA] : []), { texto: x.f[clave], negrita: true },
+            ...cols.map(c => {
+              const v = c.valor(x.f);
+              if (c.id === V.clave) return { texto: dec1(v), negrita: true, fondo: calor.fondo, color: calor.tinta };
+              if (c.id === 'promedio' && esBottom(v, umbral)) return { texto: dec1(v), negrita: true, color: ROJO };
+              return v == null ? '—' : c.entero ? num(v) : dec1(v);
+            })];
+  }
+  const sufijoRk = (C, nombre, k) => `${VISTAS_RK[estadoRk[k].vista].archivo}_${nombre.replace(/\s+/g, '')}_${D.unidad}_${D.anio}-${String(D.mes_num).padStart(2, '0')}`;
 
-  function pdfRankingJefaturas(C, nombre) {
-    const filas = C.ranking_jefaturas, titulo = `Ranking de jefaturas · ${nombre}`, calor = calorRanking(filas, 'wice');
-    const ctx = documentoRanking(titulo), notas = [notaWice(C.umbral)];
+  function pdfRankingJefaturas(C, nombre, k) {
+    const E = estadoRk[k], V = VISTAS_RK[E.vista], cols = visiblesRk(C, k);
+    const filas = ordenRk(C.ranking_jefaturas, E.vista, 'jefatura'), calor = calorRanking(filas.map(x => x.f), V.clave);
+    const titulo = `Ranking de jefaturas ${V.titulo} · ${nombre}`, { columnas, horizontal } = columnasPdfRk(C, k, false);
+    const ctx = documentoRanking(titulo, horizontal), notas = notasRk(C, k);
     hojaRanking(ctx, titulo, notas, false);
-    const columnas = [{ titulo: '#', ancho: 30 }, { titulo: 'Jefatura', ancho: 188 }, { titulo: 'f(x) TRABAJO (WIce)', ancho: 120, alinear: 'der', integral: true, literal: true },
-                      { titulo: 'Promedio ICE', ancho: 100, alinear: 'der' }, { titulo: 'Clientes evaluados', ancho: 110, alinear: 'der' }];
-    if (filas.length) tablaPdf(ctx, columnas, filas.map((f, i) => filaPdfRanking(f, calor[i], C.umbral, false, 'jefatura')), () => hojaRanking(ctx, titulo, notas, true));
+    if (filas.length) tablaPdf(ctx, columnas, filas.map((x, n) => filaRk(x, cols, V, calor[n], C.umbral, false, 'jefatura')), () => hojaRanking(ctx, titulo, notas, true));
     else ctx.doc.texto(PDF_M, ctx.y + 14, `Sin evaluaciones de ${nombre} en ${D.mes}.`, { tam: 11, negrita: true, color: NEGRO });
-    PDF.descargar(ctx.doc.blob(), `RankingICE_Jefaturas_${nombre.replace(/\s+/g, '')}_${D.unidad}_${D.anio}-${String(D.mes_num).padStart(2, '0')}.pdf`);
-    return `PDF listo: ${plural(filas.length, 'jefatura')} de ${nombre}. Revisa tus descargas.`;
+    PDF.descargar(ctx.doc.blob(), `RankingICE_Jefaturas_${sufijoRk(C, nombre, k)}.pdf`);
+    return `PDF listo: ${plural(filas.length, 'jefatura')} de ${nombre}, ${V.titulo}. Revisa tus descargas.`;
   }
 
   // Top = promedio de `umbral` o más; Bottom = debajo. Cada grupo en el orden del ranking
-  // (por trabajo); # es el lugar en el ranking general y el mapa de calor es el de la página.
-  // Cada grupo empieza en su propia hoja, con el mismo encabezado, para ponerlas lado a lado;
-  // si no cabe completo, los renglones bajan hasta PDF_FILA_MIN y, si aún no cabe, sigue en
-  // otra hoja con la franja del grupo («continuación»)
+  // (por promedio o por trabajo, según la vista); # es el lugar en el ranking general y el mapa
+  // de calor es el de la página. Cada grupo empieza en su propia hoja, con el mismo
+  // encabezado, para ponerlas lado a lado; si no cabe completo, los renglones bajan hasta
+  // PDF_FILA_MIN y, si aún no cabe, sigue en otra hoja con la franja del grupo («continuación»)
   const PDF_FILA_MIN = 10.5;
-  function pdfRankingTopBottom(C, nombre) {
-    const todas = C.ranking_rutas, u = C.umbral, calor = calorRanking(todas, 'wice');
-    const conCalor = todas.map((f, i) => ({ f, c: calor[i] }));
-    const bottom = conCalor.filter(x => esBottom(x.f.promedio, u)), top = conCalor.filter(x => !esBottom(x.f.promedio, u));
-    const titulo = `Ranking de rutas Top / Bottom · ${nombre}`;
-    const ctx = documentoRanking(titulo), { doc } = ctx;
-    const notas = [`Rutas de preventa de ${nombre} con clientes evaluados en ${D.mes}, separadas en Top (promedio ICE de ${u} o más) y Bottom (promedio debajo de ${u}), cada grupo en su propia hoja para compararlos lado a lado; en cada grupo, de mayor a menor trabajo. #: lugar en el ranking general por trabajo. Jefatura: la de la mayoría de los clientes de la ruta.`, notaWice(u)];
-    const columnas = [{ titulo: '#', ancho: 30 }, { titulo: 'Jefatura', ancho: 110 }, { titulo: 'Ruta', ancho: 110 },
-                      { titulo: 'f(x) TRABAJO (WIce)', ancho: 104, alinear: 'der', integral: true, literal: true }, { titulo: 'Promedio ICE', ancho: 92, alinear: 'der' },
-                      { titulo: 'Clientes evaluados', ancho: 102, alinear: 'der' }];
+  // Rutas en el orden de la vista, con su color, separadas en Top y Bottom
+  function topBottomRk(C, k) {
+    const E = estadoRk[k], V = VISTAS_RK[E.vista], u = C.umbral;
+    const todas = ordenRk(C.ranking_rutas, E.vista, 'ruta'), calor = calorRanking(todas.map(x => x.f), V.clave);
+    const conCalor = todas.map((x, n) => ({ x, c: calor[n] }));
+    return { top: conCalor.filter(y => !esBottom(y.x.f.promedio, u)), bottom: conCalor.filter(y => esBottom(y.x.f.promedio, u)) };
+  }
+  function pdfRankingTopBottom(C, nombre, k) {
+    const E = estadoRk[k], V = VISTAS_RK[E.vista], cols = visiblesRk(C, k), u = C.umbral;
+    const { top, bottom } = topBottomRk(C, k);
+    const titulo = `Ranking de rutas Top / Bottom ${V.titulo} · ${nombre}`, { columnas, horizontal } = columnasPdfRk(C, k, true);
+    const ctx = documentoRanking(titulo, horizontal), { doc } = ctx;
+    const notas = [`Rutas de preventa de ${nombre} con clientes evaluados en ${D.mes}, separadas en Top (promedio ICE de ${u} o más) y Bottom (promedio debajo de ${u}), cada grupo en su propia hoja para compararlos lado a lado; en cada grupo, ${E.vista === 'promedio' ? 'de mayor a menor promedio' : 'de mayor a menor trabajo'}. #: lugar en el ranking general ${V.titulo}. Jefatura: la de la mayoría de los clientes de la ruta.`, ...notasRk(C, k)];
     const franja = (nombreG, regla, n, sigue) => {
       const y = ctx.y + 14;
       doc.rect(PDF_M, y, doc.W - 2 * PDF_M, 22, { relleno: nombreG === 'Top' ? NEGRO : ROJO });
@@ -789,12 +907,43 @@ const Ice = (function () {
         // Alto de renglón para que el grupo quepa en la hoja (15 = encabezados de la tabla)
         const libre = doc.H - 42 - ctx.y - 15;
         const alto = Math.max(PDF_FILA_MIN, Math.min(PDF_FILA, libre / lista.length));
-        tablaPdf(ctx, columnas, lista.map(x => filaPdfRanking(x.f, x.c, u, true, 'ruta')),
+        tablaPdf(ctx, columnas, lista.map(y => filaRk(y.x, cols, V, y.c, u, true, 'ruta')),
                  () => { hojaRanking(ctx, titulo, notas, true); franja(nombreG, regla, lista.length, true); }, alto);
       } else { doc.texto(PDF_M, ctx.y + 12, `Ninguna ruta en ${nombreG} este mes.`, { tam: 9, negrita: true, color: NEGRO }); ctx.y += 18; }
     }
-    PDF.descargar(doc.blob(), `RankingICE_TopBottom_${nombre.replace(/\s+/g, '')}_${D.unidad}_${D.anio}-${String(D.mes_num).padStart(2, '0')}.pdf`);
-    return `PDF listo: ${plural(top.length, 'ruta')} en Top y ${plural(bottom.length, 'ruta')} en Bottom (promedio debajo de ${u}). Revisa tus descargas.`;
+    PDF.descargar(doc.blob(), `RankingICE_TopBottom_${sufijoRk(C, nombre, k)}.pdf`);
+    return `PDF listo: ${plural(top.length, 'ruta')} en Top y ${plural(bottom.length, 'ruta')} en Bottom (promedio debajo de ${u}), ${V.titulo}. Revisa tus descargas.`;
+  }
+
+  // PowerPoint del ranking (Archivos.pptx): portada, jefaturas y rutas Top y Bottom, con el
+  // orden y las columnas de la página; las tablas largas siguen en otra diapositiva
+  async function pptxRanking(C, nombre, k) {
+    const E = estadoRk[k], V = VISTAS_RK[E.vista], cols = visiblesRk(C, k), u = C.umbral;
+    const columnas = conJefatura => [{ titulo: '#', ancho: 0.45, alinear: 'der' }, ...(conJefatura ? [{ titulo: 'Jefatura', ancho: 1.1 }] : []),
+      { titulo: conJefatura ? 'Ruta' : 'Jefatura', ancho: conJefatura ? 1.1 : 1.6 },
+      ...cols.map(c => ({ titulo: c.id === 'wice' ? '∫ Trabajo (WIce)' : tituloColRk(c), ancho: c.metrica != null ? 1 : 1.05, alinear: 'der' }))];
+    const filaPpt = (x, calor, conJefatura, clave) => filaRk(x, cols, V, calor, u, conJefatura, clave).map(v => v != null && typeof v === 'object'
+      ? { ...v, texto: String(v.texto), fondo: v.fondo, color: v.color } : String(v));
+    const jef = ordenRk(C.ranking_jefaturas, E.vista, 'jefatura'), calorJ = calorRanking(jef.map(x => x.f), V.clave);
+    const { top, bottom } = topBottomRk(C, k);
+    const orden = E.vista === 'promedio' ? 'de mayor a menor promedio ICE' : 'de mayor a menor trabajo ICE (WIce = suma de las calificaciones de sus clientes evaluados)';
+    const corte = D.corte ? `Corte ICE al ${D.corte.texto}` : `Publicado ${D.generado}`;
+    const sub = extra => `${D.mes[0].toUpperCase()}${D.mes.slice(1)} ${D.anio} · ${orden}${extra}${cols.some(c => c.metrica != null) ? ' · submétricas: % de cumplimiento promedio' : ''}`;
+    const rutas = (lista, extra) => ({ tabla: { columnas: columnas(true), filas: lista.map(y => filaPpt(y.x, y.c, true, 'ruta')) }, subtitulo: sub(extra) });
+    const diapositivas = [
+      { portada: true, titulo: `Ranking ICE · ${nombre}`, subtitulo: `Unidad ${D.unidad} · ${D.mes} ${D.anio} · ${V.titulo}`,
+        lineas: [corte, `${plural(jef.length, 'jefatura')} y ${plural(C.ranking_rutas.length, 'ruta de preventa', 'rutas de preventa')} con clientes evaluados`,
+                 ...(u != null ? [`Top: promedio ICE de ${u} o más · Bottom: debajo de ${u}`] : [])] },
+      { titulo: `Jefaturas · ${nombre}`, subtitulo: sub(''), tabla: { columnas: columnas(false), filas: jef.map((x, n) => filaPpt(x, calorJ[n], false, 'jefatura')) },
+        vacio: `Sin evaluaciones de ${nombre} en ${D.mes}.` },
+      ...(u != null
+        ? [{ titulo: `Rutas Top · ${nombre}`, ...rutas(top, ` · Top: promedio de ${u} o más · #: lugar en el ranking general`), vacio: 'Ninguna ruta en Top este mes.' },
+           { titulo: `Rutas Bottom · ${nombre}`, ...rutas(bottom, ` · Bottom: promedio debajo de ${u} · #: lugar en el ranking general`), vacio: 'Ninguna ruta en Bottom este mes.' }]
+        : [{ titulo: `Rutas de preventa · ${nombre}`, ...rutas(top.concat(bottom), ''), vacio: 'Sin rutas con evaluaciones este mes.' }]),
+    ];
+    const blob = await Archivos.pptx(diapositivas, { titulo: `Ranking ICE ${nombre} · ${D.unidad}`, pie: `Brigadas VDM · Ranking ICE ${nombre} ${V.titulo} · Unidad ${D.unidad} · ${corte}` });
+    PDF.descargar(blob, `RankingICE_${sufijoRk(C, nombre, k)}.pptx`);
+    return `PowerPoint listo: ${plural(jef.length, 'jefatura')} y ${plural(C.ranking_rutas.length, 'ruta')} de ${nombre}, ${V.titulo}. Revisa tus descargas.`;
   }
 
   // Violín por jefatura del canal
@@ -886,7 +1035,7 @@ const Ice = (function () {
     const S = subCanal(canal), metricas = S ? S.metricas.filter(m => m.partes.length && D.metricas[m.i]) : [];
     const tit = `<h3 class="ice-subtitulo" style="margin-top:26px">Promedio de cada parte de las submétricas · ${esc(nombre)}</h3>`;
     if (!metricas.length) {
-      return `${tit}<p class="ice-nota" style="margin-top:4px">Todavía no hay desglose por partes de ${esc(nombre)}: sale cuando se carga con /addfullice el reporte ICE completo (hoja DetallexCte) de ${esc(nombre)}.</p>`;
+      return `${tit}<p class="ice-nota" style="margin-top:4px">Todavía no hay desglose por partes de ${esc(nombre)}: sale cuando se carga con /addfullice el reporte ICE completo de ${esc(nombre)} (hoja DetallexCte de Home Market o Base de On Premise).</p>`;
     }
     const sel = metricas.some(m => m.i === inicial) ? inicial : metricas[0].i;
     return `${tit}<p class="ice-nota" style="margin-top:4px">${TACTIL ? 'Toca' : 'Haz clic en'} una submétrica (aquí o en la tabla de arriba) para ver el promedio de cada una de sus partes en toda la unidad: ${plural(S.n, 'evaluación', 'evaluaciones')} de ${esc(mesLargo(S.mes))} del reporte ICE completo (corte del ${esc(fechaCorta(S.corte))}).</p>
@@ -898,7 +1047,8 @@ const Ice = (function () {
     if (!M || !cont) return;
     // En rojo, la parte principal (sin sangría) con el promedio más bajo: donde más falta
     const peor = M.partes.filter(p => !p[1] && !p[2] && p[3] != null).reduce((a, p) => (a == null || p[3] < a[3] ? p : a), null);
-    const filas = M.partes.map(p => {
+    // Las partes sin ningún dato en la unidad no se listan (On Premise trae CORE 5 a 10 vacías)
+    const filas = M.partes.filter(p => p[4]).map(p => {
       const [n, nivel, conteo, v, ev] = p;
       const tip = `${n}: ${v == null ? 'sin dato' : conteo ? `${num(v, 1)} en promedio por cliente` : `${num(v, 1)}% en promedio`} · ${plural(ev, 'evaluación', 'evaluaciones')} con dato`;
       const barra = conteo || v == null ? '<span class="sg-b vacia" aria-hidden="true"></span>'
@@ -1204,6 +1354,11 @@ const Ice = (function () {
   }
 
   const fila = (k, v) => v == null || v === '' ? '' : `<dt>${esc(k)}</dt><dd>${v}</dd>`;
+  // GEC del cliente (Oro, Plata o Bronce; CustomerTierCode de la Master Data): clientes[25] y
+  // evaluados[18] (publicaciones anteriores no lo traen: no sale la fila)
+  const GEC_CLASE = { Oro: 'oro', Plata: 'plata', Bronce: 'bronce' };
+  const gecHtml = g => g ? `<span class="gec ${GEC_CLASE[g] || ''}">${esc(g)}</span>` : '';
+  const gecDe = sap => { const c = porSapCliente[sap], e = (porSapEval[sap] || [])[0]; return (c && c[25]) || (e && e[18]) || ''; };
 
   const EPICA_PENDIENTE = '<span class="estado-epica pendiente">Pendiente</span>';
   function textoEpica(sap) {
@@ -1354,7 +1509,7 @@ const Ice = (function () {
         <span class="pc-sap">SAP <strong>${esc(sap)}</strong></span>
         <span>${PRIO[tipo].nombre}${prox ? ` en ${esc(mes)}${cambio}` : c[23] ? ` · P${c[23]} oficial` : ''} · ${evs.length ? `evaluado en ${esc(D.mes)}: ICE ${dec1(evs[0][6])}` : `sin evaluar en ${esc(mes)}`}</span></div>
       ${destino ? enlacesMapa(destino[0], destino[1]) : enlacesMapa(lat, lon)}${extra}
-      <dl class="pc-cuerpo">${fila('Dirección', esc(dir))}${fila('Zona', esc(D.zonas[zi]))}${fila('Ruta', esc(ruta))}${fila('Frecuencia', esc(zpv))}
+      <dl class="pc-cuerpo">${fila('GEC', gecHtml(gecDe(sap)))}${fila('Dirección', esc(dir))}${fila('Zona', esc(D.zonas[zi]))}${fila('Ruta', esc(ruta))}${fila('Frecuencia', esc(zpv))}
         ${prox ? fila(`Puntos para ${mes}`, `<b>${num(prox[1])}</b> <span class="muted">(${num(prox[2])} de ${num(D.prioridad.meses_ventana)} meses con ICE${prox[1] > prox[2] ? ` + 1 por ${esc(D.mes)}` : ''})</span>`)
           : fila('Puntos de prioridad', textoPuntos(c[21], c[22], vant, c[23]))}
         ${!prox && c[23] ? fila('Clasificación oficial ICE', `<span class="prio ${PRIO[c[23]].clase}">${PRIO[c[23]].corto}</span> <b>P${c[23]} oficial</b> <span class="muted">(reporte ICE completo)</span>`) : ''}
@@ -1373,7 +1528,7 @@ const Ice = (function () {
         <span class="pc-sap">SAP <strong>${esc(sap)}</strong></span>
         <span>ICE <b style="display:inline;font-size:13px">${dec1(score)}</b> · ${esc(D.canales[ci])} · ${esc(fechaCorta(fecha))}</span></div>
       ${enlacesMapa(lat, lon)}
-      <dl class="pc-cuerpo">${fila('Lo que más quita', peor ? `<b>${esc(peor)}</b>` : 'nada: todo al 100%')}${fila('Tipo', PRIO[prio].nombre)}
+      <dl class="pc-cuerpo">${fila('Lo que más quita', peor ? `<b>${esc(peor)}</b>` : 'nada: todo al 100%')}${fila('Tipo', PRIO[prio].nombre)}${fila('GEC', gecHtml(e[18] || gecDe(sap)))}
         ${fila('Zona', esc(D.zonas[zi]))}${fila('Encuesta', ubic === 'Far' ? 'lejos del cliente (Far)' : ubic === 'Near' ? 'cerca del cliente' : '')}
         ${prio ? fila(`ÉPICA de ${D.mes}`, textoEpica(sap)) : ''}</dl>
       ${metricasPopup([fecha, ci, score, e[7], e[8], e[9], e[16], e[17]], nombre, sap)}</div>`;
@@ -1732,7 +1887,7 @@ const Ice = (function () {
         <span class="pc-sap">SAP <strong>${esc(sap)}</strong></span>
         <span>Fuera del universo ICE de ${esc(D.unidad)}</span></div>
       ${enlacesMapa(lat, lon)}${cal}
-      <dl class="pc-cuerpo">${fila('Dirección', esc(dir || ''))}${fila('Jefatura', esc(jefatura || ''))}${fila('Ruta', esc(ruta || ''))}
+      <dl class="pc-cuerpo">${fila('GEC', gecHtml(gecDe(sap)))}${fila('Dirección', esc(dir || ''))}${fila('Jefatura', esc(jefatura || ''))}${fila('Ruta', esc(ruta || ''))}
         ${u ? fila('Le faltó', `<b>${esc(nombrePeor(u))}</b> <span class="muted">(última evaluación, ${esc(fechaCorta(u[0]))})</span>`) : ''}</dl>
       ${u ? metricasPopup(u, nombrePunto(sap), sap) : ''}</div>`;
   }
@@ -2975,17 +3130,29 @@ const Ice = (function () {
   // cada grupo quepa en su hoja); con renglones bajos la letra baja de 8 a 7
   function tablaPdf(ctx, columnas, filas, hojaNueva, alto = PDF_FILA) {
     const { doc } = ctx, limite = doc.H - 42, base = alto * 11 / 16, tam = alto < 13 ? 7 : 8;
+    // c.partir: el título se parte en hasta 3 renglones (pegados abajo) en vez de recortarse
+    const CAB_RENGLON = 7.5;
+    const titulos = columnas.map(c => {
+      const t = c.literal ? c.titulo : c.titulo.toUpperCase(), max = c.ancho - 6 - (c.integral ? 8 : 0);
+      if (!c.partir) return [t];
+      const r = PDF.renglones(t, max, 6.5, true);
+      return r.length > 3 ? [...r.slice(0, 2), r.slice(2).join(' ')] : r;
+    });
+    const extra = (Math.max(...titulos.map(t => t.length)) - 1) * CAB_RENGLON;
     const cabecera = () => {
       let x = PDF_M;
-      for (const c of columnas) {
+      columnas.forEach((c, j) => {
         // c.integral: el signo ∫ antes del título (se dibuja: las fuentes del PDF no lo traen)
-        const der = c.alinear === 'der', dx = c.integral && !der ? 8 : 0;
-        const w = doc.texto(der ? x + c.ancho - 4 : x + 4 + dx, ctx.y + 10, c.literal ? c.titulo : c.titulo.toUpperCase(), { tam: 6.5, negrita: true, color: GRIS_OSC, alinear: der ? 'der' : 'izq', max: c.ancho - 6 - (c.integral ? 8 : 0) });
-        if (c.integral) doc.integral(der ? x + c.ancho - 4 - w - 7 : x + 4, ctx.y + 11.5, 10, { color: GRIS_OSC });
+        const der = c.alinear === 'der', dx = c.integral && !der ? 8 : 0, t = titulos[j];
+        const y0 = ctx.y + 10 + extra - (t.length - 1) * CAB_RENGLON;
+        t.forEach((r, n) => {
+          const w = doc.texto(der ? x + c.ancho - 4 : x + 4 + dx, y0 + n * CAB_RENGLON, r, { tam: 6.5, negrita: true, color: GRIS_OSC, alinear: der ? 'der' : 'izq', max: c.ancho - 6 - (c.integral ? 8 : 0) });
+          if (c.integral && n === 0) doc.integral(der ? x + c.ancho - 4 - w - 7 : x + 4, y0 + 1.5, 10, { color: GRIS_OSC });
+        });
         x += c.ancho;
-      }
-      doc.linea(PDF_M, ctx.y + 14, doc.W - PDF_M, ctx.y + 14, { color: NEGRO, grosor: 0.8 });
-      ctx.y += 15;
+      });
+      doc.linea(PDF_M, ctx.y + 14 + extra, doc.W - PDF_M, ctx.y + 14 + extra, { color: NEGRO, grosor: 0.8 });
+      ctx.y += 15 + extra;
     };
     cabecera();
     filas.forEach((f, k) => {

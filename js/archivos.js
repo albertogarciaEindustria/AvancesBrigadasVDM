@@ -5,6 +5,8 @@
  *   - Excel .xlsx de una hoja, listo para importar en Google My Maps, y Excel de
  *     varias hojas con formato (libro: pesos, porcentajes, título y notas; lo usa
  *     el cálculo de pagos del líder)
+ *   - PowerPoint .pptx con portada y tablas (ranking ICE de las pestañas On Premise y
+ *     Home Market)
  *   - KML de los polígonos de concentración (Programas/poligonos_ice.py), que
  *     se descarga como KMZ (un ZIP con doc.kml), y KMZ por carpetas para los
  *     polígonos del sitio ICE (jefaturas, concentración y zonas que restan) */
@@ -276,6 +278,147 @@ ${cuerpo}
     return zip([{ nombre: 'doc.kml', datos: kml }], 'application/vnd.google-earth.kmz');
   }
 
+  // ── PowerPoint (.pptx) con tablas ─────────────────────────────────────
+  // Presentación 16:9 armada a mano (sin bibliotecas): una portada y diapositivas con
+  // título, subtítulo y una tabla; si la tabla no cabe, sigue en otra diapositiva con el
+  // mismo encabezado («continuación»). Letra Arial (viene en todas las computadoras con
+  // Office), colores de la marca: rojo #F40000, negro y blanco.
+  //   diapositivas: [{ portada: true, titulo, subtitulo, lineas: [texto] }
+  //                | { titulo, subtitulo, tabla: { columnas: [{ titulo, ancho (relativo), alinear: 'der' }],
+  //                                                filas: [[celda]] }, vacio: texto si no hay filas }]
+  //   celda: texto o número, o { texto, negrita, fondo: '#RRGGBB' o 'rgb(r,g,b)', color }
+  //   opciones: { titulo (del archivo), pie (texto abajo a la izquierda de cada diapositiva) }
+  const EMU = 914400, SLIDE_W = 12192000, SLIDE_H = 6858000;
+  const P_NS = `xmlns:a="${NS}/drawingml/2006/main" xmlns:r="${NS}/officeDocument/2006/relationships" xmlns:p="${NS}/presentationml/2006/main"`;
+  const hexPpt = c => {
+    const m = /^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/.exec(String(c || ''));
+    if (m) return m.slice(1).map(v => (+v).toString(16).padStart(2, '0')).join('').toUpperCase();
+    return String(c || '000000').replace('#', '').toUpperCase();
+  };
+  const pulg = v => Math.round(v * EMU);
+  const GRUPO_VACIO = '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>';
+  function corrida(texto, { tam = 12, negrita = false, color = '000000' } = {}) {
+    return `<a:r><a:rPr lang="es-MX" sz="${Math.round(tam * 100)}"${negrita ? ' b="1"' : ''} dirty="0"><a:solidFill><a:srgbClr val="${hexPpt(color)}"/></a:solidFill><a:latin typeface="Arial"/><a:cs typeface="Arial"/></a:rPr><a:t>${esc(limpio(texto))}</a:t></a:r>`;
+  }
+  // Cuadro de texto: líneas = [texto] (un párrafo cada una)
+  function cuadroPpt(id, nombre, x, y, w, h, lineas, estilo = {}, { relleno = null, alinear = 'l', ancla = 't' } = {}) {
+    const parrafos = lineas.map(t => `<a:p><a:pPr algn="${alinear}"/>${t === '' ? '' : corrida(t, estilo)}<a:endParaRPr lang="es-MX" sz="${Math.round((estilo.tam || 12) * 100)}" dirty="0"/></a:p>`).join('');
+    return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${esc(nombre)}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>`
+      + `<p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>`
+      + (relleno ? `<a:solidFill><a:srgbClr val="${hexPpt(relleno)}"/></a:solidFill>` : '<a:noFill/>') + '</p:spPr>'
+      + `<p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="${ancla}"><a:noAutofit/></a:bodyPr><a:lstStyle/>${parrafos}</p:txBody></p:sp>`;
+  }
+  function rectPpt(id, x, y, w, h, color) {
+    return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="Fondo ${id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm>`
+      + `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="${hexPpt(color)}"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr>`
+      + '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="es-MX" dirty="0"/></a:p></p:txBody></p:sp>';
+  }
+  const LINEA_NO = '<a:noFill/>';
+  function celdaPpt(v, col, cabecera, tam) {
+    const t = v != null && typeof v === 'object' ? v : { texto: v };
+    const texto = t.texto == null ? '' : String(t.texto);
+    const alinear = col.alinear === 'der' ? 'r' : col.alinear === 'centro' ? 'ctr' : 'l';
+    const color = cabecera ? 'FFFFFF' : t.color || '000000';
+    const p = `<a:p><a:pPr algn="${alinear}"/>${texto ? corrida(texto, { tam, negrita: cabecera || !!t.negrita, color }) : ''}<a:endParaRPr lang="es-MX" sz="${tam * 100}" dirty="0"/></a:p>`;
+    const borde = `<a:lnL w="0">${LINEA_NO}</a:lnL><a:lnR w="0">${LINEA_NO}</a:lnR><a:lnT w="0">${LINEA_NO}</a:lnT>`
+      + `<a:lnB w="9525" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:srgbClr val="${cabecera ? '000000' : 'D9D9D9'}"/></a:solidFill><a:prstDash val="solid"/></a:lnB>`;
+    const fondo = cabecera ? '<a:solidFill><a:srgbClr val="000000"/></a:solidFill>'
+      : t.fondo ? `<a:solidFill><a:srgbClr val="${hexPpt(t.fondo)}"/></a:solidFill>` : '<a:noFill/>';
+    return `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>${p}</a:txBody><a:tcPr marL="68580" marR="68580" marT="27432" marB="27432" anchor="ctr">${borde}${fondo}</a:tcPr></a:tc>`;
+  }
+  function tablaPpt(id, x, y, w, columnas, filas, altoCab, altoFila, tam) {
+    const total = columnas.reduce((s, c) => s + (c.ancho || 1), 0);
+    const anchos = columnas.map(c => Math.round(w * (c.ancho || 1) / total));
+    anchos[anchos.length - 1] += w - anchos.reduce((s, v) => s + v, 0);
+    const cab = `<a:tr h="${altoCab}">${columnas.map(c => celdaPpt(c.titulo, c, true, Math.max(9, tam - 1))).join('')}</a:tr>`;
+    const cuerpo = filas.map(f => `<a:tr h="${altoFila}">${columnas.map((c, j) => celdaPpt(f[j], c, false, tam)).join('')}</a:tr>`).join('');
+    const alto = altoCab + altoFila * filas.length;
+    return `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="Tabla ${id}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>`
+      + `<p:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${alto}"/></p:xfrm><a:graphic><a:graphicData uri="${NS}/drawingml/2006/table">`
+      + `<a:tbl><a:tblPr firstRow="1"/><a:tblGrid>${anchos.map(a => `<a:gridCol w="${a}"/>`).join('')}</a:tblGrid>${cab}${cuerpo}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
+  }
+  const THEME_PPT = `${XML}<a:theme xmlns:a="${NS}/drawingml/2006/main" name="Brigadas VDM"><a:themeElements>`
+    + '<a:clrScheme name="Brigadas VDM"><a:dk1><a:srgbClr val="000000"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="4D4D4D"/></a:dk2><a:lt2><a:srgbClr val="F4F4F4"/></a:lt2>'
+    + '<a:accent1><a:srgbClr val="F40000"/></a:accent1><a:accent2><a:srgbClr val="000000"/></a:accent2><a:accent3><a:srgbClr val="8C8C8C"/></a:accent3><a:accent4><a:srgbClr val="B00000"/></a:accent4><a:accent5><a:srgbClr val="12A150"/></a:accent5><a:accent6><a:srgbClr val="FFD54A"/></a:accent6>'
+    + '<a:hlink><a:srgbClr val="F40000"/></a:hlink><a:folHlink><a:srgbClr val="B00000"/></a:folHlink></a:clrScheme>'
+    + '<a:fontScheme name="Brigadas VDM"><a:majorFont><a:latin typeface="Arial"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont><a:minorFont><a:latin typeface="Arial"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme>'
+    + '<a:fmtScheme name="Brigadas VDM"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst>'
+    + '<a:lnStyleLst><a:ln w="6350"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="12700"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="19050"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst>'
+    + '<a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst>'
+    + '<a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst></a:fmtScheme>'
+    + '</a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>';
+
+  /** Blob del .pptx (ver arriba el formato de las diapositivas). */
+  async function pptx(diapositivas, { titulo = '', pie = '' } = {}) {
+    const M = pulg(0.5), anchoUtil = SLIDE_W - 2 * M;
+    const Y_TABLA = pulg(1.65), Y_PIE = pulg(7.08), ALTO_CAB = pulg(0.5), ALTO_FILA = pulg(0.37);
+    const porHoja = Math.max(1, Math.floor((Y_PIE - pulg(0.12) - Y_TABLA - ALTO_CAB) / ALTO_FILA));
+    // Las tablas largas se parten en varias diapositivas
+    const hojas = [];
+    for (const d of diapositivas) {
+      if (d.portada || !d.tabla || d.tabla.filas.length <= porHoja) { hojas.push(d); continue; }
+      for (let i = 0; i < d.tabla.filas.length; i += porHoja)
+        hojas.push({ ...d, sigue: i > 0, tabla: { ...d.tabla, filas: d.tabla.filas.slice(i, i + porHoja) } });
+    }
+    const xmlHoja = (d, n) => {
+      let id = 2, formas = '';
+      if (d.portada) {
+        formas += rectPpt(id++, 0, 0, SLIDE_W, SLIDE_H, '#F40000');
+        formas += cuadroPpt(id++, 'Título', M, pulg(2.2), anchoUtil, pulg(1.5), [d.titulo], { tam: 40, negrita: true, color: 'FFFFFF' }, { ancla: 'b' });
+        formas += cuadroPpt(id++, 'Subtítulo', M, pulg(3.85), anchoUtil, pulg(0.6), [d.subtitulo || ''], { tam: 20, negrita: true, color: 'FFFFFF' });
+        formas += cuadroPpt(id++, 'Detalle', M, pulg(4.6), anchoUtil, pulg(2.2), d.lineas || [], { tam: 14, color: 'FFFFFF' });
+      } else {
+        formas += cuadroPpt(id++, 'Título', M, pulg(0.35), anchoUtil, pulg(0.6), [d.titulo + (d.sigue ? ' (continuación)' : '')], { tam: 26, negrita: true, color: 'F40000' }, { ancla: 'b' });
+        formas += cuadroPpt(id++, 'Subtítulo', M, pulg(1.0), anchoUtil, pulg(0.55), [d.subtitulo || ''], { tam: 12, color: '4D4D4D' });
+        if (d.tabla && d.tabla.filas.length) {
+          const tam = d.tabla.columnas.length > 10 ? 10 : d.tabla.columnas.length > 7 ? 11 : 12;
+          formas += tablaPpt(id++, M, Y_TABLA, anchoUtil, d.tabla.columnas, d.tabla.filas, ALTO_CAB, ALTO_FILA, tam);
+        } else formas += cuadroPpt(id++, 'Sin datos', M, Y_TABLA, anchoUtil, pulg(0.6), [d.vacio || 'Sin datos.'], { tam: 16, negrita: true });
+        formas += cuadroPpt(id++, 'Pie', M, Y_PIE, anchoUtil - pulg(1.2), pulg(0.25), [pie], { tam: 9, color: '8C8C8C' });
+        formas += cuadroPpt(id++, 'Número', SLIDE_W - M - pulg(1.1), Y_PIE, pulg(1.1), pulg(0.25), [`${n} / ${hojas.length}`], { tam: 9, color: '8C8C8C' }, { alinear: 'r' });
+      }
+      return `${XML}<p:sld ${P_NS}><p:cSld><p:spTree>${GRUPO_VACIO}${formas}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
+    };
+    const REL = `${NS}/officeDocument/2006/relationships`;
+    const rels = lista => `${XML}<Relationships xmlns="${NS}/package/2006/relationships">${lista.map(([id, tipo, destino]) => `<Relationship Id="${id}" Type="${tipo.startsWith('http') ? tipo : `${REL}/${tipo}`}" Target="${destino}"/>`).join('')}</Relationships>`;
+    const ahora = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+    const tipos = 'application/vnd.openxmlformats-officedocument.presentationml';
+    const archivos = [
+      ['[Content_Types].xml', `${XML}<Types xmlns="${NS}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>`
+        + `<Override PartName="/ppt/presentation.xml" ContentType="${tipos}.presentation.main+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="${tipos}.slideMaster+xml"/>`
+        + `<Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="${tipos}.slideLayout+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>`
+        + `<Override PartName="/ppt/presProps.xml" ContentType="${tipos}.presProps+xml"/><Override PartName="/ppt/viewProps.xml" ContentType="${tipos}.viewProps+xml"/><Override PartName="/ppt/tableStyles.xml" ContentType="${tipos}.tableStyles+xml"/>`
+        + hojas.map((_, i) => `<Override PartName="/ppt/slides/slide${i + 1}.xml" ContentType="${tipos}.slide+xml"/>`).join('')
+        + '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>'],
+      ['_rels/.rels', rels([['rId1', 'officeDocument', 'ppt/presentation.xml'], ['rId2', `${NS}/package/2006/relationships/metadata/core-properties`, 'docProps/core.xml'], ['rId3', 'extended-properties', 'docProps/app.xml']])],
+      ['docProps/core.xml', `${XML}<cp:coreProperties xmlns:cp="${NS}/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">`
+        + `<dc:title>${esc(limpio(titulo))}</dc:title><dc:creator>Brigadas VDM</dc:creator><cp:lastModifiedBy>Brigadas VDM</cp:lastModifiedBy><dcterms:created xsi:type="dcterms:W3CDTF">${ahora}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${ahora}</dcterms:modified></cp:coreProperties>`],
+      ['docProps/app.xml', `${XML}<Properties xmlns="${NS}/officeDocument/2006/extended-properties" xmlns:vt="${NS}/officeDocument/2006/docPropsVTypes"><Application>Brigadas VDM</Application><Slides>${hojas.length}</Slides></Properties>`],
+      ['ppt/presentation.xml', `${XML}<p:presentation ${P_NS} saveSubsetFonts="1"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>`
+        + `<p:sldIdLst>${hojas.map((_, i) => `<p:sldId id="${256 + i}" r:id="rId${i + 2}"/>`).join('')}</p:sldIdLst><p:sldSz cx="${SLIDE_W}" cy="${SLIDE_H}"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>`],
+      ['ppt/_rels/presentation.xml.rels', rels([['rId1', 'slideMaster', 'slideMasters/slideMaster1.xml'],
+        ...hojas.map((_, i) => [`rId${i + 2}`, 'slide', `slides/slide${i + 1}.xml`]),
+        [`rId${hojas.length + 2}`, 'presProps', 'presProps.xml'], [`rId${hojas.length + 3}`, 'viewProps', 'viewProps.xml'],
+        [`rId${hojas.length + 4}`, 'theme', 'theme/theme1.xml'], [`rId${hojas.length + 5}`, 'tableStyles', 'tableStyles.xml']])],
+      ['ppt/presProps.xml', `${XML}<p:presentationPr ${P_NS}/>`],
+      ['ppt/viewProps.xml', `${XML}<p:viewPr ${P_NS}><p:normalViewPr><p:restoredLeft sz="15620"/><p:restoredTop sz="94660"/></p:normalViewPr><p:gridSpacing cx="76200" cy="76200"/></p:viewPr>`],
+      ['ppt/tableStyles.xml', `${XML}<a:tblStyleLst xmlns:a="${NS}/drawingml/2006/main" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>`],
+      ['ppt/theme/theme1.xml', THEME_PPT],
+      ['ppt/slideMasters/slideMaster1.xml', `${XML}<p:sldMaster ${P_NS}><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:effectLst/></p:bgPr></p:bg><p:spTree>${GRUPO_VACIO}</p:spTree></p:cSld>`
+        + '<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>'
+        + '<p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst>'
+        + '<p:txStyles><p:titleStyle><a:lvl1pPr><a:defRPr sz="2800"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mj-lt"/></a:defRPr></a:lvl1pPr></p:titleStyle>'
+        + '<p:bodyStyle><a:lvl1pPr><a:defRPr sz="1400"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/></a:defRPr></a:lvl1pPr></p:bodyStyle>'
+        + '<p:otherStyle><a:lvl1pPr><a:defRPr sz="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/></a:defRPr></a:lvl1pPr></p:otherStyle></p:txStyles></p:sldMaster>'],
+      ['ppt/slideMasters/_rels/slideMaster1.xml.rels', rels([['rId1', 'slideLayout', '../slideLayouts/slideLayout1.xml'], ['rId2', 'theme', '../theme/theme1.xml']])],
+      ['ppt/slideLayouts/slideLayout1.xml', `${XML}<p:sldLayout ${P_NS} type="blank" preserve="1"><p:cSld name="En blanco"><p:spTree>${GRUPO_VACIO}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>`],
+      ['ppt/slideLayouts/_rels/slideLayout1.xml.rels', rels([['rId1', 'slideMaster', '../slideMasters/slideMaster1.xml']])],
+      ...hojas.flatMap((d, i) => [[`ppt/slides/slide${i + 1}.xml`, xmlHoja(d, i + 1)],
+                                  [`ppt/slides/_rels/slide${i + 1}.xml.rels`, rels([['rId1', 'slideLayout', '../slideLayouts/slideLayout1.xml']])]]),
+    ];
+    return zip(archivos.map(([nombre, datos]) => ({ nombre, datos })), `${tipos}.presentation`);
+  }
+
   // ── Descarga ──────────────────────────────────────────────────────────
   /** Descarga el blob con un nombre sin acentos ni caracteres raros. */
   function descargar(blob, nombre) {
@@ -292,5 +435,5 @@ ${cuerpo}
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
-  return { NIVELES, zip, xlsx, libro, kmlPoligonos, kmz, kmzCarpetas, descargar };
+  return { NIVELES, zip, xlsx, libro, pptx, kmlPoligonos, kmz, kmzCarpetas, descargar };
 })();

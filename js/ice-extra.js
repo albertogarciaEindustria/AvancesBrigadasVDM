@@ -7,7 +7,9 @@
  * Cinética: botones con los evaluadores que pasaron por la unidad; al elegir uno
  * se ven los clientes que visitó, con flechas para recorrer sus días o todas las
  * zonas del mes a la vez. El reporte ICE solo trae la fecha de la encuesta (no la
- * hora): el orden del recorrido se estima por cercanía.
+ * hora): el orden del recorrido se estima por cercanía. Botón de canal (Todos,
+ * On Premise, Home Market): deja solo las evaluaciones de ese canal, y cada
+ * evaluador dice cuántos clientes de cada canal evaluó (en qué se enfocó).
  *
  * Hoja "Mis clientes ICE": un archivo HTML suelto (sin contraseña: quien lo
  * tiene lo ve). Pantalla de inicio: jefatura y ruta de preventa (o Farmer y su
@@ -168,10 +170,16 @@ const IceExtra = (function () {
       panel.innerHTML = `<div class="mapa-barra"><p class="mapa-resumen">Aún no hay evaluaciones ICE de ${esc(D.mes)}: la cinética aparece con el primer corte del mes.</p></div>`;
       return null;
     }
-    const cuenta = {};
-    for (const e of evs) cuenta[e.auditor] = (cuenta[e.auditor] || 0) + 1;
-    const auditores = Object.keys(cuenta).sort((a, b) => cuenta[b] - cuenta[a] || a.localeCompare(b));
-    const color = Object.fromEntries(auditores.map((a, i) => [a, COLORES[i % COLORES.length]]));
+    const cuentaTodo = {};
+    for (const e of evs) cuentaTodo[e.auditor] = (cuentaTodo[e.auditor] || 0) + 1;
+    // El color de cada evaluador no cambia al elegir canal (orden por evaluaciones de todo el mes)
+    const todosAud = Object.keys(cuentaTodo).sort((a, b) => cuentaTodo[b] - cuentaTodo[a] || a.localeCompare(b));
+    const color = Object.fromEntries(todosAud.map((a, i) => [a, COLORES[i % COLORES.length]]));
+    // Canales: On Premise y Home Market (como las pestañas), en ese orden, solo los que tienen evaluaciones
+    const CANALES_CIN = ['On Premise', 'Home Market'].filter(c => evs.some(e => e.canal === c));
+    const porCanal = l => CANALES_CIN.map(c => [c, l.filter(e => e.canal === c).length]).filter(x => x[1]);
+    const textoCanales = l => porCanal(l).map(([c, n]) => `${esc(c)} ${num(n)}`).join(' · ');
+    let cuenta = cuentaTodo, auditores = todosAud;
     const textoDia = f => { const d = new Date(D.anio, D.mes_num - 1, Number(f.slice(8, 10))); return `${DIAS[d.getDay()]} ${d.getDate()} de ${MESES[d.getMonth()]}`; };
     const promedio = l => { const v = l.map(e => e.ice).filter(x => x != null); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
     const largoRuta = l => { let t = 0; for (let k = 1; k < l.length; k++) t += km(l[k - 1].ll, l[k].ll); return t; };
@@ -179,6 +187,7 @@ const IceExtra = (function () {
 
     panel.innerHTML = `
       <div class="mapa-barra">
+        <div class="cin-fila"><span class="poli-rutas-tit">Canal:</span><div class="segmento" id="cinCanal" role="group" aria-label="Canal de las evaluaciones"></div></div>
         <div class="cin-fila"><span class="poli-rutas-tit">Evaluadores que pasaron:</span><div class="chips" id="cinAuditores" role="group" aria-label="Evaluadores"></div></div>
         <div class="cin-nav" role="group" aria-label="Días del mes">
           <button type="button" class="ice-btn sec cin-paso" id="cinAntes" aria-label="Día anterior" title="Día anterior">◀</button>
@@ -187,7 +196,7 @@ const IceExtra = (function () {
           <button type="button" class="ice-btn" id="cinTodas">Ver todas las zonas</button>
         </div>
         <p class="mapa-resumen" id="cinResumen" role="status"></p>
-        <p class="mapa-ayuda">Elige un evaluador para ver los clientes que visitó. Con las flechas pasas por sus días, uno por uno; <b>Ver todas las zonas</b> muestra a la vez las zonas de todo ${esc(D.mes)}. El reporte ICE trae la fecha de la encuesta pero no la hora, así que <b>el orden del recorrido de cada día es estimado</b> (del cliente más cercano al siguiente).</p>
+        <p class="mapa-ayuda">Elige un evaluador para ver los clientes que visitó. Con las flechas pasas por sus días, uno por uno; <b>Ver todas las zonas</b> muestra a la vez las zonas de todo ${esc(D.mes)}. Con <b>Canal</b> ves solo las evaluaciones de On Premise o de Home Market; en la lista, cada evaluador dice cuántos clientes de cada canal evaluó, para ver en qué se enfocó. El reporte ICE trae la fecha de la encuesta pero no la hora, así que <b>el orden del recorrido de cada día es estimado</b> (del cliente más cercano al siguiente).</p>
       </div>
       <div class="rutas-cuerpo">
         <div id="mapaCinetica" class="mapa"></div>
@@ -207,10 +216,11 @@ const IceExtra = (function () {
     if (conCoord.length) mapa.fitBounds(ctx.limitesRobustos(conCoord.map(e => e.ll)).pad(0.08));
     else mapa.setView([19.36, -99.14], 11);
 
-    const estado = { auditor: null, dia: null };     // null = todos los evaluadores / todos los días
+    const estado = { auditor: null, dia: null, canal: null };   // null = todos los evaluadores / días / canales
     let marcas = new Map();
 
-    const delEvaluador = () => estado.auditor ? evs.filter(e => e.auditor === estado.auditor) : evs;
+    const delCanal = () => estado.canal ? evs.filter(e => e.canal === estado.canal) : evs;
+    const delEvaluador = () => estado.auditor ? delCanal().filter(e => e.auditor === estado.auditor) : delCanal();
     const diasDisponibles = () => [...new Set(delEvaluador().map(e => e.fecha))].sort();
 
     function zona(lls, c, opciones, tip) {
@@ -264,14 +274,18 @@ const IceExtra = (function () {
       if (encuadrar && conLl.length) mapa.fitBounds(L.latLngBounds(conLl.map(e => e.ll)).pad(0.15), { maxZoom: 16 });
 
       // Controles
-      $('cinAuditores').innerHTML = `<button type="button" class="chip" data-auditor="" aria-pressed="${!auditor}">Todos · ${num(evs.length)}</button>` +
+      $('cinCanal').innerHTML = [[null, 'Todos los canales', evs.length], ...CANALES_CIN.map(c => [c, c, evs.filter(e => e.canal === c).length])]
+        .map(([c, n, k]) => `<button type="button" data-canal="${esc(c || '')}" aria-pressed="${c === estado.canal}">${esc(n)} · ${num(k)}</button>`).join('');
+      $('cinAuditores').innerHTML = `<button type="button" class="chip" data-auditor="" aria-pressed="${!auditor}">Todos · ${num(delCanal().length)}</button>` +
         auditores.map(a => `<button type="button" class="chip" aria-pressed="${a === auditor}" data-auditor="${esc(a)}"><span class="adm-sw" style="background:${color[a]}"></span>${esc(a)} · ${num(cuenta[a])}</button>`).join('');
       const dias = diasDisponibles();
       $('cinFecha').innerHTML = dia ? `<b>${esc(textoDia(dia))}</b> <span class="muted">· día ${dias.indexOf(dia) + 1} de ${dias.length}</span>`
         : `<b>Todos los días</b> <span class="muted">· ${plural(dias.length, 'día')} con evaluaciones</span>`;
       $('cinTodas').disabled = !dia;
       const sinLl = visibles.length - conLl.length;
-      $('cinResumen').innerHTML = `${auditor ? `<b>${esc(auditor)}</b>: ` : ''}<b>${plural(visibles.length, 'cliente evaluado', 'clientes evaluados')}</b>${auditor ? '' : ` por <b>${plural(new Set(visibles.map(e => e.auditor)).size, 'evaluador', 'evaluadores')}</b>`} · ICE promedio <b>${dec1(promedio(visibles))}</b>${sinLl ? ` · ${num(sinLl)} sin coordenadas no aparecen en el mapa` : ''}.`;
+      // En qué canal se enfocó: con Todos los canales, cuántos de cada uno
+      const enfoque = !estado.canal && porCanal(visibles).length ? ` (${textoCanales(visibles)})` : estado.canal ? ` de ${esc(estado.canal)}` : '';
+      $('cinResumen').innerHTML = `${auditor ? `<b>${esc(auditor)}</b>: ` : ''}<b>${plural(visibles.length, 'cliente evaluado', 'clientes evaluados')}</b>${enfoque}${auditor ? '' : ` por <b>${plural(new Set(visibles.map(e => e.auditor)).size, 'evaluador', 'evaluadores')}</b>`} · ICE promedio <b>${dec1(promedio(visibles))}</b>${sinLl ? ` · ${num(sinLl)} sin coordenadas no aparecen en el mapa` : ''}.`;
 
       // Lista lateral: evaluadores o, con uno elegido, sus clientes por día
       let html = '';
@@ -279,7 +293,7 @@ const IceExtra = (function () {
         const porDia = agrupar(visibles, e => e.fecha);
         for (const f of Object.keys(porDia).sort()) {
           const lista = porDia[f], orden = ordenar(lista.filter(e => e.ll)).concat(lista.filter(e => !e.ll));
-          html += `<li class="cin-dia"><b>${esc(textoDia(f))}</b><span>${plural(lista.length, 'cliente')} · ICE ${dec1(promedio(lista))} · ~${num(largoRuta(orden.filter(e => e.ll)), 1)} km</span></li>`;
+          html += `<li class="cin-dia"><b>${esc(textoDia(f))}</b><span>${plural(lista.length, 'cliente')}${!estado.canal && porCanal(lista).length > 1 ? ` (${textoCanales(lista)})` : ''} · ICE ${dec1(promedio(lista))} · ~${num(largoRuta(orden.filter(e => e.ll)), 1)} km</span></li>`;
           html += orden.map(e => `<li><button type="button" class="ruta-item cin-item" data-e="${evs.indexOf(e)}"${e.ll ? '' : ' disabled'}>
             <span class="adm-sw" style="background:${color[auditor]}"></span>
             <span><b>${esc(e.nombre || 'Cliente ' + e.sap)}</b><span class="ruta-info">SAP ${esc(e.sap)} · ${esc(e.zona)} · ${esc(e.canal)}${e.ll ? '' : ' · sin coordenadas'}</span></span>
@@ -289,8 +303,10 @@ const IceExtra = (function () {
         const porAud = agrupar(visibles, e => e.auditor);
         html = auditores.filter(a => porAud[a]).map(a => {
           const l = porAud[a], zonas = [...new Set(l.map(e => e.zona))].sort();
+          // Con todos los canales, cuántos clientes de cada canal (en qué se enfocó)
+          const enf = !estado.canal && CANALES_CIN.length > 1 ? `<br>${textoCanales(l)}` : '';
           return `<li><button type="button" class="ruta-item cin-item" data-auditor="${esc(a)}"><span class="adm-sw" style="background:${color[a]}"></span>
-            <span><b>${esc(a)}</b><span class="ruta-info">${plural(new Set(l.map(e => e.fecha)).size, 'día')} · ICE ${dec1(promedio(l))}<br>${esc(zonas.join(', '))}</span></span>
+            <span><b>${esc(a)}</b><span class="ruta-info">${plural(new Set(l.map(e => e.fecha)).size, 'día')} · ICE ${dec1(promedio(l))}${enf}<br>${esc(zonas.join(', '))}</span></span>
             <span class="poli-pct">${num(l.length)}</span></button></li>`;
         }).join('');
       }
@@ -316,6 +332,19 @@ const IceExtra = (function () {
     $('cinAuditores').addEventListener('click', ev => {
       const b = ev.target.closest('button[data-auditor]');
       if (b) elegir(b.dataset.auditor);
+    });
+    // Canal: solo los evaluadores con evaluaciones de ese canal (si el elegido no tiene, vuelve a todos)
+    $('cinCanal').addEventListener('click', ev => {
+      const b = ev.target.closest('button[data-canal]');
+      if (!b) return;
+      estado.canal = b.dataset.canal || null;
+      const l = delCanal();
+      cuenta = {};
+      for (const e of l) cuenta[e.auditor] = (cuenta[e.auditor] || 0) + 1;
+      auditores = todosAud.filter(a => cuenta[a]).sort((a, b) => cuenta[b] - cuenta[a] || a.localeCompare(b));
+      if (estado.auditor && !cuenta[estado.auditor]) estado.auditor = null;
+      if (estado.dia && !diasDisponibles().includes(estado.dia)) estado.dia = null;
+      pintar(true);
     });
     $('cinLista').addEventListener('click', ev => {
       const b = ev.target.closest('button');
@@ -441,6 +470,9 @@ button.met:hover .barra,button.met:focus-visible .barra{box-shadow:inset 0 0 0 1
 .datos dt{padding-right:10px;font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#4D4D4D}
 .datos dd{font-size:13.5px;font-weight:600;line-height:1.4}
 .ep{display:block}
+.gec{display:inline-flex;align-items:center;gap:6px;font-weight:800}
+.gec::before{content:"";width:12px;height:12px;border-radius:50%;background:#E6E6E6;border:1px solid rgba(0,0,0,.35)}
+.gec.oro::before{background:#D4AF37}.gec.plata::before{background:#C0C0C0}.gec.bronce::before{background:#CD7F32}
 .alerta{display:inline-block;margin-left:6px;padding:0 6px;font-size:10.5px;font-weight:800;text-transform:uppercase;background:#F40000;color:#fff}
 .pie{display:flex;justify-content:space-between;gap:12px;margin:22px clamp(12px,3vw,40px) 18px;padding-top:12px;border-top:1px solid #8C8C8C;font-size:10.5px;font-weight:600;letter-spacing:.3em;text-transform:uppercase;color:#4D4D4D}
 @media (max-width:440px){
@@ -472,7 +504,8 @@ button.met:hover .barra,button.met:focus-visible .barra{box-shadow:inset 0 0 0 1
     //  21 fecha y 22 ICE de su última evaluación antes del mes, 23 meses con ICE en la ventana de
     //  prioridad y 24 puntos de prioridad (null fuera del universo), 25 prioridad oficial del ICE (1-3
     //  o null), 26 submétricas del reporte ICE completo de esa evaluación (18): [[valor de la métrica,
-    //  [valores de sus partes]] por métrica de D.submetricas[canal]] o 0]
+    //  [valores de sus partes]] por métrica de D.submetricas[canal]] o 0, 27 GEC (Oro, Plata,
+    //  Bronce o '')]
     var D = null, fichaU = null, fichaC = null;
     var ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
     var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ESC[c]; }); };
@@ -614,7 +647,7 @@ button.met:hover .barra,button.met:focus-visible .barra{box-shadow:inset 0 0 0 1
         + fila('Ruta de preventa', c[7] ? esc(c[7]) + (c[8] ? ' · ' + frecuencia(c[8]) : '') : '')
         + fila('Farmer', c[9] ? esc(c[9]) + (c[10] ? ' · ' + frecuencia(c[10]) : '') : '<span class="gris">Sin farmer</span>');
       var tipo = op.tipos ? textoTipo(c[2]) : '';
-      return '<div class="f-cab p' + c[2] + '"><p class="f-tipo">' + TIPO[c[2]] + (c[25] ? ' · P' + c[25] + ' oficial' : '')
+      return '<div class="f-cab p' + c[2] + '"><p class="f-tipo">' + TIPO[c[2]] + (c[25] ? ' · P' + c[25] + ' oficial' : '') + (c[27] ? ' · GEC ' + esc(c[27]) : '')
         + (m ? ' · ya evaluado en ' + esc(D.mes) : ' · sin ICE en ' + esc(D.mes)) + '</p>'
         + '<h2>' + esc(c[1] || 'Cliente sin nombre') + '</h2><p class="f-sap">SAP <b>' + esc(c[0]) + '</b></p>'
         + (tipo ? '<p class="f-desc">' + tipo + '</p>' : '') + '</div>'
@@ -622,6 +655,7 @@ button.met:hover .barra,button.met:focus-visible .barra{box-shadow:inset 0 0 0 1
         + '<section class="f-sec"><h3>' + (c[19] ? 'Su evaluación ICE de ' + esc(D.mes) : 'Su última evaluación ICE') + '</h3>' + desglose(c, op) + '</section>'
         + '<section class="f-sec"><h3>Datos del cliente</h3><dl class="datos">'
         + fila('Tipo de cliente', '<span class="bola p' + c[2] + '" style="vertical-align:-2px;margin-right:6px"></span>' + TIPO[c[2]])
+        + fila('GEC', c[27] ? '<span class="gec ' + ({ Oro: 'oro', Plata: 'plata', Bronce: 'bronce' }[c[27]] || '') + '">' + esc(c[27]) + '</span>' : '')
         + (op.ubicacion ? '' : donde)
         + fila('Canal', esc(D.canales[c[11]] || ''))
         + fila('ICE de ' + D.mes, m ? celdaCalor(m[1]) + ' <span class="gris">' + esc(fecha(m[0])) + (m[2] ? ' · auditor ' + esc(m[2]) : '') + (m[3] === 'Far' ? ' · encuesta lejos del cliente' : '') + '</span>' : '<span class="gris">Todavía no se evalúa</span>')
@@ -1098,9 +1132,9 @@ button.met:hover .barra,button.met:focus-visible .barra{box-shadow:inset 0 0 0 1
       const r = c
         ? [sap, c[1] || '', c[4], c[2], c[3], c[13] || '', D.zonas[c[5]] || '', limpio(c[6]), c[7] || '', c[19] || '', c[20] || '',
            c[18] != null ? c[18] : (ult ? ult[1] : null), c[9], c[8], c[14] || 0, c[15] || 0, c[16] || 0, c[12], ult, mes, ep,
-           c[10] || '', c[11], c[21], c[22], c[23] || null, sub]
+           c[10] || '', c[11], c[21], c[22], c[23] || null, sub, c[25] || (e && e[18]) || '']
         : [sap, e[1] || '', e[11] || 0, e[2], e[3], '', D.zonas[e[10]] || '', limpio(e[14]), '', e[15] || '', '',
-           e[4], null, null, 0, 0, 0, null, ult, mes, ep, '', null, null, null, null, sub];
+           e[4], null, null, 0, 0, 0, null, ult, mes, ep, '', null, null, null, null, sub, e[18] || ''];
       if (r[3] == null && lat != null) { r[3] = lat; r[4] = lon; }
       indice.set(sap, clientes.length);
       clientes.push(r);

@@ -647,3 +647,20 @@ body.ck-abierto { overflow: hidden; }
 .sg-lista li.peor .sg-t, .sg-lista li.peor .sg-v { color: var(--coke-osc); }
 .sg-v { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 @media print { .sg-b, .sg-b i { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+
+/* GEC del cliente (Oro, Plata, Bronce) en las fichas de los mapas */
+.gec { display: inline-flex; align-items: center; gap: 6px; font-weight: 800; }
+.gec::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--gris-2); border: 1px solid rgba(0,0,0,.35); }
+.gec.oro::before { background: #D4AF37; }
+.gec.plata::before { background: #C0C0C0; }
+.gec.bronce::before { background: #CD7F32; }
+.cin-fila .segmento { flex-wrap: wrap; }
+
+/* Ranking: botones de vista (por promedio / por eficiencia) y columnas que se pueden quitar */
+.rk-controles { display: flex; flex-direction: column; gap: 10px; margin: 0 0 14px; }
+.rk-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.rk-ctl .segmento { flex-wrap: wrap; }
+.rk-ctl .chip .icono-metrica { width: 20px; height: 20px; }
+.rk-ctl .chip .icono-metrica svg { width: 12px; height: 12px; }
+.rk-ctl .chip[aria-pressed="false"] { color: var(--tinta3); text-decoration: line-through; }
+.ranking-doble.ancho { grid-template-columns: minmax(0, 1fr); }
