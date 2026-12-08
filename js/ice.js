@@ -3123,7 +3123,7 @@ const Ice = (function () {
     return y + 8;
   }
   const notaColumnas = V => `Más le quitó: la submétrica que más puntos le quitó en su última evaluación ICE. ${V.colEpica}: la ÉPICA de ${D.mes} hecha por ${V.quien}${epicaAl() ? ` (datos al ${fechaLarga(epicaAl())})` : ''}, con calificación y fecha (en verde si no tuvo incidencias y en rojo si tuvo alguna), o Pendiente. ${notaNgFdf()}`;
-  const notaNgFdf = () => `NG y FDF: el triángulo de advertencia marca que esa ÉPICA tuvo NoGeo (se levantó a más de ${num(D.no_geo_metros || 30)} m del cliente) o posible foto de foto.`;
+  const notaNgFdf = () => `NG y FDF: el triángulo de advertencia marca que esa ÉPICA tuvo NoGeo (se levantó a más de ${num(D.no_geo_metros || 20)} m del cliente) o posible foto de foto.`;
 
   // Tabla con cortes de hoja: hojaNueva() abre la siguiente y se repiten los encabezados.
   // alto: alto de cada renglón (PDF_FILA si no se da; el ranking Top / Bottom lo baja para que

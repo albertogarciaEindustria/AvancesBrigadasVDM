@@ -616,12 +616,14 @@ const Lider = (function () {
       })),
     });
 
+    // El primer corte es el umbral de NoGeo (D.no_geo_metros), como en publica_avance.py
+    const NG = D.no_geo_metros;
     const SEG = [
-      { nombre: '≤ 30 m', color: '#184f95' }, { nombre: '30–100 m', color: '#2a78d6' },
+      { nombre: `≤ ${NG} m`, color: '#184f95' }, { nombre: `${NG}–100 m`, color: '#2a78d6' },
       { nombre: '100–500 m', color: '#5598e7', tinta: '#0b0b0b' }, { nombre: '> 500 m', color: '#9ec5f4', tinta: '#0b0b0b' },
       { nombre: 'Sin referencia', color: '#5c5b57' },
     ];
-    const claves = ['≤ 30 m', '30–100 m', '100–500 m', '> 500 m', 'Sin referencia'];
+    const claves = SEG.map(s => s.nombre);
     Graficas.barras100(document.getElementById('gGeo'), {
       titulo: 'Precisión GEO del cierre', segmentos: SEG, categorias: us,
       valores: us.map(u => claves.map(k => (D.distancias[u] || {})[k] || 0)),
