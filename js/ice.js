@@ -2457,11 +2457,33 @@ const Ice = (function () {
   // Las dos pestañas son la misma vista con otros datos y textos: Preventa = rutas
   // de la Master Data con su frecuencia ZPV (D.rutas, D.rutas_semana) y Farmers =
   // ClaveFarmer con su FrecuenciaFarmer de JefaturasFrecuencia (D.farmers,
-  // D.farmers_semana). En sus PDF la ÉPICA del mes es solo la de su grupo.
+  // D.farmers_semana). En sus PDF la ÉPICA del mes es la de su grupo o, si después se la
+  // volvieron a hacer en el mes, la más reciente (epicaVigente).
+  //
+  // ÉPICA de los PDF, Maps y Clientes_ya_evaluados de Preventa ('epica_preventa') o Farmers
+  // ('epica_farmers'): {sap: [fecha, calificación, NoGeo, foto de foto, ...]} con los clientes
+  // que tienen ÉPICA del grupo en el mes; si a uno se la volvió a hacer después cualquiera
+  // (brigadista, preventa o farmer: D.epica, D.epica_preventa, D.epica_farmers, cada una ya la
+  // más reciente de su grupo), va esa. Las fechas son 'AAAA-MM-DD HH:MM': se comparan como texto.
+  // Se calcula una vez por unidad (D cambia al cambiar de unidad).
+  let cacheEpicaVigente = { D: null };
+  function epicaVigente(clave) {
+    if (cacheEpicaVigente.D !== D) cacheEpicaVigente = { D };
+    if (!cacheEpicaVigente[clave]) {
+      const grupos = [D.epica || {}, D.epica_preventa || {}, D.epica_farmers || {}], salida = {};
+      for (const [sap, propia] of Object.entries(D[clave] || {})) {
+        let e = propia;
+        for (const g of grupos) { const o = g[sap]; if (o && String(o[0]) > String(e[0])) e = o; }
+        salida[sap] = e;
+      }
+      cacheEpicaVigente[clave] = salida;
+    }
+    return cacheEpicaVigente[clave];
+  }
   const ZOOM_ETIQUETAS = 13;   // igual que en el sitio de brigadistas (js/unidad.js)
   const VISTAS_RUTA = {
     rutas: {
-      datos: () => D.rutas, semana: () => D.rutas_semana, epica: () => D.epica_preventa || {},
+      datos: () => D.rutas, semana: () => D.rutas_semana, epica: () => epicaVigente('epica_preventa'),
       Uno: 'Ruta', uno: 'ruta', Varios: 'Rutas', varios: 'rutas', losVarios: 'las rutas', unUno: 'una ruta', estaUno: 'Esta ruta',
       delUno: 'de la ruta', cadaUno: 'cada ruta', clave: 'el código', frecuencia: 'ZPV',
       quien: 'preventa', quienUno: 'preventa', colEpica: 'ÉPICA preventa',
@@ -2475,7 +2497,7 @@ const Ice = (function () {
       iCliente: 6, iEvaluado: 14,          // ruta del cliente en clientes[] y en evaluados[] (carpetas Maps y Clientes_ya_evaluados)
     },
     farmers: {
-      datos: () => D.farmers, semana: () => D.farmers_semana, epica: () => D.epica_farmers || {},
+      datos: () => D.farmers, semana: () => D.farmers_semana, epica: () => epicaVigente('epica_farmers'),
       Uno: 'Farmer', uno: 'farmer', Varios: 'Farmers', varios: 'farmers', losVarios: 'los farmers', unUno: 'un farmer', estaUno: 'Este farmer',
       delUno: 'del farmer', cadaUno: 'cada farmer', clave: 'la clave', frecuencia: 'Farmer',
       quien: 'farmers', quienUno: 'farmer', colEpica: 'ÉPICA farmer',
@@ -2499,7 +2521,7 @@ const Ice = (function () {
   // Clientes que el mismo día visitan su preventa y su farmer (_reparto_compartidos en publica_ice.py)
   const AYUDA_COMPARTIDOS = '<b>Clientes compartidos entre preventa y farmer:</b> un cliente prioridad 1, 2 o 3 que el mismo día visitan su preventa y su farmer va en la lista de solo uno de los dos, para que ese día no vayan los dos al mismo: la primera vez que coinciden en la semana se reparten <b>mitad y mitad</b> (por tipo: si son 10 P1, 5 y 5) y, si vuelven a coincidir en la misma semana, se cambian (cada quien lleva los que la vez anterior llevó el otro).';
   // Carpetas Maps y Clientes_ya_evaluados del ZIP (pdfRutas)
-  const AYUDA_MAPS_EVALUADOS = V => `También van la carpeta <b>Maps</b>, con <b>un Excel por ${esc(V.uno)}</b> con todo su universo ICE (prioridad 1, 2, 3 y no prioritarios, de todos sus días) listo para subirlo a Google My Maps: SAP, cliente, dirección, código postal, Latitude, Longitude, prioridad, frecuencia, último ICE, cuántas veces lo han evaluado, si lo evaluaron el mes anterior y si ya lo evaluaron este mes, lo que más le afectó, si tuvo ÉPICA de ${esc(V.quien)} este mes (calificación y fecha) y si tuvo NG o FDF; y la carpeta <b>Clientes_ya_evaluados</b>, con <b>un PDF por ${esc(V.uno)}</b>: sus clientes ya evaluados en ${esc(D.mes)} con su calificación, lo que más le quitó y su ÉPICA y, abajo, por canal (Home Market y On Premise), su promedio ICE, una gráfica con el promedio de cada submétrica y qué parte falló de cada submétrica que quitó puntos (reporte ICE completo). Estas dos carpetas traen ${V.carpetaUnica ? `todos los ${esc(V.varios)}, no solo los del día` : `todas las ${esc(V.varios)} de la jefatura, no solo las del día`}.`;
+  const AYUDA_MAPS_EVALUADOS = V => `También van la carpeta <b>Maps</b>, con <b>un Excel por ${esc(V.uno)}</b> con todo su universo ICE (prioridad 1, 2, 3 y no prioritarios, de todos sus días) listo para subirlo a Google My Maps: SAP, cliente, dirección, código postal, Latitude, Longitude, prioridad, frecuencia, último ICE, cuántas veces lo han evaluado, si lo evaluaron el mes anterior y si ya lo evaluaron este mes, lo que más le afectó, si tuvo ÉPICA de ${esc(V.quien)} este mes (calificación y fecha; la más reciente si después se la volvieron a hacer) y si tuvo NG o FDF; y la carpeta <b>Clientes_ya_evaluados</b>, con <b>un PDF por ${esc(V.uno)}</b>: sus clientes ya evaluados en ${esc(D.mes)} con su calificación, lo que más le quitó y su ÉPICA y, abajo, por canal (Home Market y On Premise), su promedio ICE, una gráfica con el promedio de cada submétrica y qué parte falló de cada submétrica que quitó puntos (reporte ICE completo). Estas dos carpetas traen ${V.carpetaUnica ? `todos los ${esc(V.varios)}, no solo los del día` : `todas las ${esc(V.varios)} de la jefatura, no solo las del día`}.`;
   // SAP de una ruta que ese día lleva el otro grupo (r.cedidos), solo los del canal elegido
   const canalSap = s => porSapCliente[s] ? porSapCliente[s][18] : null;
   const cedidosDe = rutas => rutas.reduce((a, r) => a + (r.cedidos || []).length, 0);
@@ -2577,7 +2599,7 @@ const Ice = (function () {
           <span class="poli-rutas-tit">${esc(V.listaDias)}:</span>
           ${(S ? S.dias : []).map((d, i) => `<button type="button" class="ice-btn sec" data-pdf-dia="${i}">${svgIcono('imprimir')}${esc(d.dia)}${d.hoy ? ' · hoy' : d.dia === M.dia ? ' · mañana' : ''}</button>`).join('')}
         </div>
-        <p class="mapa-ayuda">${V.carpetaUnica ? `Cada botón baja un <b>ZIP con una sola carpeta, ${esc(V.carpetaUnica)}</b> (no se separa por jefatura: un ${esc(V.uno)} abarca varias). Dentro: ` : 'Cada botón baja un <b>ZIP con una carpeta por jefatura</b>, para mandarle a cada jefatura lo suyo. Dentro de cada una: '}la carpeta <b>PDFs_de_clientes_de_hoy</b> (con un botón de otro día, <b>PDFs_de_clientes_del_lunes</b>, etc.), con <b>un PDF por ${esc(V.uno)}</b> para que cada ${esc(V.quienUno)} se lleve su hoja; la carpeta <b>Tablas_PNG</b>, con la tabla de cada ${esc(V.uno)} en imagen (para mandarla por chat), y <b>Todas_las_tablas.pdf</b>, con las hojas de ${V.carpetaUnica ? 'todos los' : 'todas sus'} ${esc(V.varios)} juntas (una hoja por ${esc(V.uno)}, con sus QR y semanas de prioridad 3), para imprimirlas de una vez, y un <b>Excel para Google My Maps</b> (Clientes_….xlsx) con los clientes de esas hojas: SAP, cliente, prioridad, visitas en meses anteriores, ${esc(V.uno)}, frecuencia, Latitude, Longitude, último ICE y lo que más le afectó. ${AYUDA_MAPS_EVALUADOS(V)} Todo sale con lo que elijas en los botones (día${V.porCanal ? ', canal' : ''}). En la hoja de cada ${esc(V.uno)} van los clientes <b>prioridad 1, 2 y 3</b> que visita ese día y que aún no tienen ICE en ${esc(D.mes)}, con su canal (On Premise o Home Market) y la submétrica que más puntos le quitó a cada uno en su última evaluación y, arriba, qué es cada tipo de cliente. Si cabe en la hoja, abajo va la <b>ubicación de los clientes prioridad 1 y 2</b>: nombre, SAP y un QR que abre su ubicación en Google Maps; debajo, si también cabe, las <b>semanas de los clientes prioridad 3</b>: SAP, nombre y la semana del mes en que más veces los ha evaluado el auditor. Los ya evaluados en el mes no se imprimen, ni los no prioritarios (sin ICE en ${esc(D.prioridad.ventana)}). En los PDF la ÉPICA del mes es solo la hecha por ${esc(V.quien)}; en esta página se ve la de brigadistas.${esc(V.nota)} ${AYUDA_COMPARTIDOS}</p>
+        <p class="mapa-ayuda">${V.carpetaUnica ? `Cada botón baja un <b>ZIP con una sola carpeta, ${esc(V.carpetaUnica)}</b> (no se separa por jefatura: un ${esc(V.uno)} abarca varias). Dentro: ` : 'Cada botón baja un <b>ZIP con una carpeta por jefatura</b>, para mandarle a cada jefatura lo suyo. Dentro de cada una: '}la carpeta <b>PDFs_de_clientes_de_hoy</b> (con un botón de otro día, <b>PDFs_de_clientes_del_lunes</b>, etc.), con <b>un PDF por ${esc(V.uno)}</b> para que cada ${esc(V.quienUno)} se lleve su hoja; la carpeta <b>Tablas_PNG</b>, con la tabla de cada ${esc(V.uno)} en imagen (para mandarla por chat), y <b>Todas_las_tablas.pdf</b>, con las hojas de ${V.carpetaUnica ? 'todos los' : 'todas sus'} ${esc(V.varios)} juntas (una hoja por ${esc(V.uno)}, con sus QR y semanas de prioridad 3), para imprimirlas de una vez, y un <b>Excel para Google My Maps</b> (Clientes_….xlsx) con los clientes de esas hojas: SAP, cliente, prioridad, visitas en meses anteriores, ${esc(V.uno)}, frecuencia, Latitude, Longitude, último ICE y lo que más le afectó. ${AYUDA_MAPS_EVALUADOS(V)} Todo sale con lo que elijas en los botones (día${V.porCanal ? ', canal' : ''}). En la hoja de cada ${esc(V.uno)} van los clientes <b>prioridad 1, 2 y 3</b> que visita ese día y que aún no tienen ICE en ${esc(D.mes)}, con su canal (On Premise o Home Market) y la submétrica que más puntos le quitó a cada uno en su última evaluación y, arriba, qué es cada tipo de cliente. Si cabe en la hoja, abajo va la <b>ubicación de los clientes prioridad 1 y 2</b>: nombre, SAP y un QR que abre su ubicación en Google Maps; debajo, si también cabe, las <b>semanas de los clientes prioridad 3</b>: SAP, nombre y la semana del mes en que más veces los ha evaluado el auditor. Los ya evaluados en el mes no se imprimen, ni los no prioritarios (sin ICE en ${esc(D.prioridad.ventana)}). En los PDF la ÉPICA del mes es la hecha por ${esc(V.quien)}; si después se la volvieron a hacer en el mes (brigadista, preventa o farmer), va la más reciente. En esta página se ve la de brigadistas.${esc(V.nota)} ${AYUDA_COMPARTIDOS}</p>
         ${tiposCliente(false)}
         <div class="mapa-controles">
           <div class="segmento" role="group" aria-label="Día de ${esc(V.losVarios)}">
@@ -3122,7 +3144,7 @@ const Ice = (function () {
     }
     return y + 8;
   }
-  const notaColumnas = V => `Más le quitó: la submétrica que más puntos le quitó en su última evaluación ICE. ${V.colEpica}: la ÉPICA de ${D.mes} hecha por ${V.quien}${epicaAl() ? ` (datos al ${fechaLarga(epicaAl())})` : ''}, con calificación y fecha (en verde si no tuvo incidencias y en rojo si tuvo alguna), o Pendiente. ${notaNgFdf()}`;
+  const notaColumnas = V => `Más le quitó: la submétrica que más puntos le quitó en su última evaluación ICE. ${V.colEpica}: la ÉPICA de ${D.mes} hecha por ${V.quien}; si después se la volvieron a hacer en el mes (brigadista, preventa o farmer), la más reciente${epicaAl() ? ` (datos al ${fechaLarga(epicaAl())})` : ''}, con calificación y fecha (en verde si no tuvo incidencias y en rojo si tuvo alguna), o Pendiente. ${notaNgFdf()}`;
   const notaNgFdf = () => `NG y FDF: el triángulo de advertencia marca que esa ÉPICA tuvo NoGeo (se levantó a más de ${num(D.no_geo_metros || 20)} m del cliente) o posible foto de foto.`;
 
   // Tabla con cortes de hoja: hojaNueva() abre la siguiente y se repiten los encabezados.
@@ -3291,8 +3313,9 @@ const Ice = (function () {
     return true;
   }
 
-  // En los PDF imprimibles la ÉPICA del mes es solo la del grupo de la vista: preventa en
-  // los de Preventa y farmers en los de Farmers (en pantalla, la de brigadistas)
+  // En los PDF imprimibles la ÉPICA del mes es la del grupo de la vista (preventa en los de
+  // Preventa y farmers en los de Farmers) o, si después se la volvieron a hacer, la más
+  // reciente (epicaVigente); en pantalla, la de brigadistas
   const epicaAl = () => D.epica_base_corte || D.epica_corte;
 
   // ÉPICA del mes en los listados (e = [fecha, calificación, NoGeo, foto de foto, ...]): calificación
@@ -3443,7 +3466,7 @@ const Ice = (function () {
   // Fila de un cliente (c de D.clientes). Último ICE y lo que más le afectó: su evaluación más
   // reciente (clientes[17], la de este mes si ya se evaluó); veces evaluado: las de meses
   // anteriores (clientes[8] + [9], todo el histórico) más las de este mes; ÉPICA: la del grupo
-  // de la vista (preventa o farmers), como en los PDF
+  // de la vista (preventa o farmers) o la más reciente si se la volvieron a hacer, como en los PDF
   function filaMaps(V, c) {
     const sap = c[0], u = c[17], evs = porSapEval[sap] || [], e = V.epica()[sap];
     return [sap, c[1] || '', c[13] || '', c[24] || '', c[2], c[3], TIPO_MAPS[c[4]] || '', frecuenciaDe(V, sap),
@@ -3570,7 +3593,7 @@ const Ice = (function () {
       ` · con ${V.colEpica}: ${num(conEpica)} de ${num(saps.size)}`, { tam: 8.5, color: NEGRO, max: ancho });
     ctx.y += 9;
     notas(`ICE: su calificación de ${D.mes} (verde 85 o más, naranja de 70 a 84.9, rojo menos de 70), de la más baja a la más alta. ` +
-      `Más le quitó: la submétrica que más puntos le quitó en esa evaluación. ${V.colEpica}: la ÉPICA de ${D.mes} hecha por ${V.quien}` +
+      `Más le quitó: la submétrica que más puntos le quitó en esa evaluación. ${V.colEpica}: la ÉPICA de ${D.mes} hecha por ${V.quien}; si después se la volvieron a hacer en el mes (brigadista, preventa o farmer), la más reciente` +
       `${epicaAl() ? ` (datos al ${fechaLarga(epicaAl())})` : ''}, con calificación y fecha (en verde si no tuvo incidencias y en rojo si tuvo alguna), o Sin ÉPICA. ${notaNgFdf()}`);
     ctx.y += 6;
     const columnas = [{ titulo: '#', ancho: 18 }, { titulo: 'Tipo', ancho: 28 }, { titulo: 'SAP', ancho: 52 }, { titulo: 'Cliente', ancho: 118 },
